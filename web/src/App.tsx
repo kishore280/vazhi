@@ -1,23 +1,46 @@
+import { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { ConfigProvider } from 'antd';
+import { ConfigProvider, theme as antdTheme } from 'antd';
 import { useAppStore } from './store/app';
 import AppLayout from './layouts/AppLayout';
 import Login from './pages/Login';
 import KBList from './pages/KBList';
 import KBDetail from './pages/KBDetail';
 import Chat from './pages/Chat';
-
-const theme = {
-  token: {
-    colorPrimary: '#4f6bed',
-    borderRadius: 8,
-    fontFamily:
-      "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-  },
-};
+import Usage from './pages/Usage';
 
 function App() {
   const apiKey = useAppStore((state) => state.apiKey);
+  const themeMode = useAppStore((state) => state.themeMode);
+  const [systemDark, setSystemDark] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  const isDark = themeMode === 'dark' || (themeMode === 'system' && systemDark);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+  }, [isDark]);
+
+  const theme = {
+    algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+    token: {
+      colorPrimary: isDark ? '#5578f5' : '#2554e8',
+      colorBgContainer: isDark ? '#151922' : '#ffffff',
+      colorBgElevated: isDark ? '#1b202b' : '#ffffff',
+      colorBorder: isDark ? '#232938' : '#e5e8ef',
+      borderRadius: 10,
+      fontFamily:
+        "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    },
+  };
 
   return (
     <ConfigProvider theme={theme}>
@@ -34,6 +57,7 @@ function App() {
               <Route path="/kb/:kbId" element={<KBDetail />} />
               <Route path="/chat" element={<Chat />} />
               <Route path="/chat/:threadId" element={<Chat />} />
+              <Route path="/usage" element={<Usage />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Route>
           )}

@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { AxiosInstance } from 'axios';
 
-const API_BASE_URL = 'http://localhost:8000/api';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
 interface CreateKBRequest {
   name: string;
@@ -17,6 +17,8 @@ interface IngestDocumentRequest {
 interface QueryRequest {
   query_text: string;
   top_k?: number;
+  mode?: 'hybrid' | 'vector';
+  rerank?: boolean;
 }
 
 interface EvalRequest {
@@ -29,11 +31,37 @@ interface CreateRunRequest {
   queue_policy?: string;
 }
 
+export interface ToolStep {
+  type: 'tool_call';
+  id: string;
+  name: string;
+  args?: Record<string, unknown>;
+  status: 'running' | 'done' | 'error';
+  preview?: string;
+}
+
+export interface SourceReference {
+  kb_id: string;
+  doc_id?: string | null;
+  chunk_id: string;
+  filename: string;
+  score: number;
+  rerank_score?: number | null;
+  content: string;
+  tool?: 'query_kb' | 'query_graph' | string;
+}
+
 export interface SSEEvent {
-  event: 'message-delta' | 'run-finished';
+  event: 'message-delta' | 'tool-call' | 'tool-result' | 'run-finished';
   content?: string;
   status?: string;
   message_id?: number;
+  total_tokens?: number | null;
+  id?: string;
+  name?: string;
+  args?: Record<string, unknown>;
+  preview?: string;
+  sources?: SourceReference[];
 }
 
 export interface GraphNode {
@@ -57,6 +85,37 @@ export interface EvalRunItem {
   generated_answer: string | null;
   retrieved_chunk_ids: string[];
   metrics: Record<string, number | string>;
+}
+
+export interface ThreadSummary {
+  id: number;
+  thread_id: string;
+  title: string;
+  agent_slug: string;
+  status: string;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UsageStats {
+  total_runs: number;
+  total_tokens: number;
+  by_status: Record<string, { count: number; tokens: number }>;
+  by_day: Array<{ day: string; count: number; tokens: number }>;
+}
+
+export interface SystemReady {
+  status: 'ready' | 'not_ready';
+  checks: Record<string, string>;
+}
+
+export interface SystemInfo {
+  chat_model: string;
+  chat_provider: string;
+  embed_model: string;
+  embed_dimension: number;
+  rerank_model: string | null;
 }
 
 let apiKey: string = '';
@@ -91,6 +150,18 @@ export const apiClient = {
     return res.data;
   },
 
+  updateKB: async (kbId: string, body: { name: string }) => {
+    const client = createClient();
+    const res = await client.put(`/knowledge/databases/${kbId}`, body);
+    return res.data;
+  },
+
+  deleteKB: async (kbId: string) => {
+    const client = createClient();
+    const res = await client.delete(`/knowledge/databases/${kbId}`);
+    return res.data;
+  },
+
   // Documents
   listDocuments: async (kbId: string) => {
     const client = createClient();
@@ -98,10 +169,47 @@ export const apiClient = {
     return res.data.documents;
   },
 
+  listDocumentChunks: async (kbId: string, docId: string) => {
+    const client = createClient();
+    const res = await client.get(`/knowledge/databases/${kbId}/documents/${docId}/chunks`);
+    return res.data as {
+      document: { kb_id: string; doc_id: string; filename: string; created_at: string };
+      chunks: Array<{ chunk_id: string; content: string }>;
+    };
+  },
+
   ingestDocument: async (kbId: string, body: IngestDocumentRequest) => {
     const client = createClient();
     const res = await client.post(`/knowledge/databases/${kbId}/documents`, body);
     return res.data;
+  },
+
+  updateDocument: async (
+    kbId: string,
+    docId: string,
+    body: { filename?: string; content?: string; preset_id?: string; reindex?: boolean }
+  ) => {
+    const client = createClient();
+    const res = await client.put(`/knowledge/databases/${kbId}/documents/${docId}`, body);
+    return res.data;
+  },
+
+  reindexDocument: async (kbId: string, docId: string, body: { preset_id: string; content?: string }) => {
+    const client = createClient();
+    const res = await client.post(`/knowledge/databases/${kbId}/documents/${docId}/reindex`, body);
+    return res.data;
+  },
+
+  deleteDocument: async (kbId: string, docId: string) => {
+    const client = createClient();
+    const res = await client.delete(`/knowledge/databases/${kbId}/documents/${docId}`);
+    return res.data;
+  },
+
+  getChunk: async (kbId: string, chunkId: string) => {
+    const client = createClient();
+    const res = await client.get(`/knowledge/databases/${kbId}/chunks/${encodeURIComponent(chunkId)}`);
+    return res.data as { chunk_id: string; kb_id: string; content: string; doc_id?: string | null; filename?: string | null };
   },
 
   uploadDocument: async (kbId: string, file: File) => {
@@ -164,6 +272,32 @@ export const apiClient = {
     const client = createClient();
     const res = await client.get(`/agent/thread/${threadId}/active_run`);
     return res.data.run;
+  },
+
+  listThreads: async (limit = 40): Promise<ThreadSummary[]> => {
+    const client = createClient();
+    const res = await client.get('/agent/threads', { params: { limit } });
+    return res.data.threads;
+  },
+
+  getUsageStats: async (days = 14): Promise<UsageStats> => {
+    const client = createClient();
+    const res = await client.get('/agent/stats', { params: { days } });
+    return res.data;
+  },
+
+  getSystemReady: async (): Promise<SystemReady> => {
+    const client = createClient();
+    const res = await client.get('/system/ready', {
+      validateStatus: (status) => status === 200 || status === 503,
+    });
+    return res.data;
+  },
+
+  getSystemInfo: async (): Promise<SystemInfo> => {
+    const client = createClient();
+    const res = await client.get('/system/info');
+    return res.data;
   },
 
   submitFeedback: async (messageId: number, rating: string, reason?: string) => {

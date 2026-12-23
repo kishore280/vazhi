@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: row;
   height: 100vh;
+  background: var(--bg-canvas);
 }
 
 .sidebar {
@@ -9,77 +10,113 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background-color: var(--main-5);
-  border-right: 1px solid var(--gray-150);
-  padding: 6px 8px;
-  transition: width 0.18s ease;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+  padding: 12px 12px 10px;
+  transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   overflow: hidden;
 }
 
 .sidebar-collapsed {
   width: var(--sidebar-collapsed-width);
+  padding: 12px 10px 10px;
 }
 
 .sidebar-brand {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  height: 40px;
+  height: 36px;
   padding: 0 2px;
+  margin-bottom: 14px;
   flex-shrink: 0;
 }
 
 .sidebar-collapsed .sidebar-brand {
   justify-content: center;
-  padding: 0;
 }
 
-.brand-avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--main-500);
-  color: #fff;
-  display: flex;
+.brand-home-btn {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 14px;
-  flex-shrink: 0;
+  gap: 10px;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
 }
 
 .brand-name {
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--gray-1000);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
   white-space: nowrap;
-  flex: 1;
 }
 
 .icon-btn {
   border: none;
   background: none;
   cursor: pointer;
-  color: var(--gray-500);
-  display: flex;
+  color: var(--text-muted);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
   flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .icon-btn:hover {
-  background: var(--gray-100);
-  color: var(--gray-900);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.new-chat-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  width: 100%;
+  border-radius: 10px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: 18px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(37, 84, 232, 0.22);
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.new-chat-cta:hover {
+  background: var(--accent-hover);
+}
+
+.new-chat-cta:active {
+  transform: translateY(1px);
 }
 
 .nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin-top: 8px;
+  flex-shrink: 0;
+}
+
+.sidebar-section-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  padding: 0 10px 6px;
   flex-shrink: 0;
 }
 
@@ -87,37 +124,115 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 32px;
+  height: 36px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: none;
   background: none;
   cursor: pointer;
-  font-size: 13px;
-  color: var(--gray-700);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
   white-space: nowrap;
   width: 100%;
   text-align: left;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.sidebar-collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
+}
+
+.nav-item-icon {
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
 }
 
 .nav-item:hover {
-  background: var(--gray-50);
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .nav-item-active {
-  background: var(--gray-100);
+  background: var(--bg-surface);
+  color: var(--text-primary);
   font-weight: 600;
-  color: var(--gray-1000);
+  box-shadow: var(--shadow-0);
 }
 
-.nav-item-primary {
-  color: var(--main-600);
-  font-weight: 600;
+.nav-item-active .nav-item-icon {
+  color: var(--accent);
 }
 
 .nav-text {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.sidebar-threads {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.threads-empty {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.threads-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.thread-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  width: 100%;
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.thread-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.thread-item-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.thread-item-icon {
+  font-size: 12px;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+
+.thread-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fill {
@@ -126,26 +241,169 @@
 
 .sidebar-footer {
   flex-shrink: 0;
-  border-top: 1px solid var(--gray-150);
-  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.user-avatar {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--gray-300);
-  color: #fff;
+.system-status-btn {
   display: flex;
   align-items: center;
+  gap: 8px;
+  height: 32px;
+  width: 100%;
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.system-status-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.sidebar-collapsed .system-status-btn {
   justify-content: center;
-  font-size: 11px;
-  font-weight: 600;
+  padding: 0;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   flex-shrink: 0;
+}
+
+.status-dot-ok {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+
+.status-dot-error {
+  background: var(--error);
+  box-shadow: 0 0 0 3px var(--error-soft);
+}
+
+.status-dot-pending {
+  background: var(--border-strong);
+}
+
+.status-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.footer-actions-col {
+  flex-direction: column;
+}
+
+.footer-action-btn {
+  flex: 1;
+  height: 32px;
+  font-size: 12.5px;
+}
+
+.logout-btn {
+  width: 32px;
+  height: 32px;
+}
+
+.status-popover {
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.status-popover-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.status-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.status-popover-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+}
+
+.status-popover-key {
+  text-transform: capitalize;
+  color: var(--text-secondary);
+}
+
+.status-val-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--success);
+  font-weight: 600;
+}
+
+.status-val-err {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--error);
+  font-weight: 600;
+}
+
+.status-popover-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.status-popover-models {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+}
+
+.status-popover-models > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.status-popover-models span {
+  color: var(--text-muted);
+}
+
+.status-popover-models code {
+  color: var(--text-primary);
+  font-size: 11px;
 }
 
 #app-router-view {
   flex: 1 1 auto;
   overflow-y: auto;
-  background: var(--gray-0);
+  background: var(--bg-canvas);
 }
