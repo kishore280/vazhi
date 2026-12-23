@@ -163,7 +163,7 @@ def _delete_by_expr(expr: str) -> None:
 
 
 async def delete_document_chunks(kb_id: str, doc_id: str) -> list[str]:
-    """Delete all Milvus chunks belonging to a single document (Yuxi cleanup pattern)."""
+    """Delete all Milvus chunks belonging to a single document."""
     collection = await _run_milvus_query_io(get_or_create_collection)
     prefix = f"{_escape_expr(doc_id)}_chunk_"
     expr = f'kb_id == "{_escape_expr(kb_id)}" and id like "{prefix}%"'

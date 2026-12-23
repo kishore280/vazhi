@@ -219,7 +219,7 @@ def _delete_file_graph_sync(driver, kb_id: str, file_id: str) -> list[str]:
 
 
 async def delete_file_graph(kb_id: str, file_id: str) -> list[str]:
-    """Mirror Yuxi's delete_file_graph: clean Neo4j first, then Milvus entity embeddings."""
+    """Clean Neo4j first, then remove orphaned Milvus entity embeddings."""
     conn = get_shared_neo4j_connection()
     orphan_ids = await asyncio.to_thread(_delete_file_graph_sync, conn.driver, kb_id, file_id)
     if orphan_ids:
@@ -237,7 +237,7 @@ def _delete_kb_graph_sync(driver, kb_id: str) -> None:
 
 
 async def delete_kb_graph(kb_id: str) -> None:
-    """Mirror Yuxi's delete_graph: wipe Neo4j subgraph and drop KB entity vectors."""
+    """Wipe Neo4j subgraph and drop KB entity vectors."""
     conn = get_shared_neo4j_connection()
     await asyncio.to_thread(_delete_kb_graph_sync, conn.driver, kb_id)
     await asyncio.to_thread(entity_store.delete_kb_entities, kb_id)

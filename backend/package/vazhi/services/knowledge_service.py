@@ -44,7 +44,7 @@ async def update_knowledge_base(*, uid: str, kb_id: str, name: str) -> Knowledge
 
 
 async def delete_knowledge_base(*, uid: str, kb_id: str) -> None:
-    """External-first KB delete mirroring Yuxi: wipe Neo4j + Milvus before Postgres metadata."""
+    """External-first KB delete: wipe Neo4j + Milvus before Postgres metadata."""
     await _get_owned_knowledge_base(uid=uid, kb_id=kb_id)
     await graph_service.delete_kb_graph(kb_id)
     await milvus_store.delete_kb_chunks(kb_id)
@@ -125,7 +125,7 @@ async def get_chunk(*, uid: str, kb_id: str, chunk_id: str) -> dict | None:
 
 
 async def delete_document(*, uid: str, kb_id: str, doc_id: str) -> None:
-    """External-first document delete mirroring Yuxi: Neo4j graph -> Milvus chunks -> Postgres row."""
+    """External-first document delete: Neo4j graph -> Milvus chunks -> Postgres row."""
     await _get_owned_knowledge_base(uid=uid, kb_id=kb_id)
     manager = get_postgres_manager()
     async with manager.get_session() as db:

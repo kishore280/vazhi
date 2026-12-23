@@ -38,7 +38,7 @@ export function groupSourcesByFile(sources: SourceReference[]): GroupedSource[] 
 }
 
 /**
- * Grouped source chips below an assistant message (mirrors Yuxi's KnowledgeSourceSection + KbResultGroupedList).
+ * Grouped source chips below an assistant message.
  */
 export function KnowledgeSourceSection({
   sources,
@@ -78,7 +78,7 @@ export function KnowledgeSourceSection({
 }
 
 /**
- * Modal inspecting all retrieved chunks from a cited file (mirrors Yuxi's KbFileChunksModal).
+ * Modal inspecting all retrieved chunks from a cited file.
  */
 export function SourceChunksModal({
   open,
