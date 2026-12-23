@@ -1,7 +1,7 @@
 # features.md
 
 - [x] Auth
-- [ ] Frontend send
+- [x] Frontend send
 - [x] Queue intake
 - [x] Worker execution (real LLM calls, leases, heartbeats, retries)
 - [x] LangGraph checkpointer (cross-turn memory)
@@ -20,12 +20,12 @@
 - [x] TokenUsage middleware
 - [ ] ImageInputCompatibility middleware + OCR tool
 - [x] Tool Approval middleware
-- [ ] Model abstraction layer (embed/rerank)
+- [x] Model abstraction layer (embed/rerank)
 - [x] Langfuse tracing
 - [x] MCP service + DynamicTool middleware
 - [x] Configurable approval mode + full history reload
 - [x] Usage dashboard
 - [x] Message feedback
-- [ ] Knowledge-base HTTP surface
-- [ ] Knowledge graph subsystem
-- [ ] RAG eval pipeline
+- [x] Knowledge-base HTTP surface
+- [x] Knowledge graph subsystem
+- [x] RAG eval pipeline
