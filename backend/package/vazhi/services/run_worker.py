@@ -17,6 +17,7 @@ from langchain_core.runnables import RunnableConfig
 from sqlalchemy.exc import OperationalError
 
 from vazhi.agents.context import VazhiContext
+from vazhi.agents.mcp.service import get_tools_from_all_servers
 from vazhi.agents.middlewares.steer import SteerMiddleware
 from vazhi.agents.middlewares.subagent_task import create_subagent_task_middleware
 from vazhi.agents.middlewares.token_usage import TokenUsageMiddleware
@@ -182,6 +183,13 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
         if subagent_middleware is not None:
             middleware.append(subagent_middleware)
         middleware.append(TokenUsageMiddleware())
+        tools: list[Any] = [list_kbs, query_kb, query_graph]
+        if settings.vazhi_mcp_servers.strip():
+            mcp_tools = await get_tools_from_all_servers()
+            if mcp_tools:
+                tools.extend(mcp_tools)
+                logger.info(f"Loaded {len(mcp_tools)} MCP tools for run {run_id}")
+
         agent = create_agent(
             model=get_chat_model(),
             system_prompt=(
@@ -189,7 +197,7 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
                 "Call list_kbs first if you don't already know a kb_id. "
                 "When answering from retrieved documents, cite source filenames clearly."
             ),
-            tools=[list_kbs, query_kb, query_graph],
+            tools=tools,
             middleware=middleware,
             context_schema=VazhiContext,
             state_schema=VazhiAgentState,

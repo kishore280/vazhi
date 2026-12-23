@@ -1,3 +1,5 @@
+import math
+
 import json_repair
 
 from vazhi.models.chat import get_chat_model
@@ -15,6 +17,8 @@ Return JSON only: {{"score": 1.0, "reasoning": "..."}}. score must be exactly 1.
 
 
 def precision_at_k(retrieved_ids: list[str], relevant_ids: list[str], k: int) -> float:
+    if k <= 0:
+        return 0.0
     top_k = retrieved_ids[:k]
     if not top_k:
         return 0.0
@@ -35,14 +39,40 @@ def f1_score_at_k(retrieved_ids: list[str], relevant_ids: list[str], k: int) -> 
     return 2 * p * r / (p + r)
 
 
+def mrr(retrieved_ids: list[str], relevant_ids: list[str]) -> float:
+    relevant = set(relevant_ids)
+    if not relevant:
+        return 0.0
+    for rank, cid in enumerate(retrieved_ids, start=1):
+        if cid in relevant:
+            return 1.0 / rank
+    return 0.0
+
+
+def ndcg_at_k(retrieved_ids: list[str], relevant_ids: list[str], k: int) -> float:
+    if k <= 0 or not relevant_ids:
+        return 0.0
+    relevant = set(relevant_ids)
+    seen: set[str] = set()
+    dcg = 0.0
+    for rank, cid in enumerate(retrieved_ids[:k], start=1):
+        if cid in relevant and cid not in seen:
+            seen.add(cid)
+            dcg += 1.0 / math.log2(rank + 1)
+    ideal_hits = min(len(relevant), k)
+    idcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal_hits + 1))
+    return dcg / idcg if idcg > 0 else 0.0
+
+
 def calculate_retrieval_metrics(
     retrieved_ids: list[str], relevant_ids: list[str], k_values: list[int] | None = None
 ) -> dict[str, float]:
     k_values = k_values or [1, 3, 5, 10]
-    metrics: dict[str, float] = {}
+    metrics: dict[str, float] = {"mrr": mrr(retrieved_ids, relevant_ids)}
     for k in k_values:
         metrics[f"recall@{k}"] = recall_at_k(retrieved_ids, relevant_ids, k)
         metrics[f"f1@{k}"] = f1_score_at_k(retrieved_ids, relevant_ids, k)
+        metrics[f"ndcg@{k}"] = ndcg_at_k(retrieved_ids, relevant_ids, k)
     return metrics
 
 

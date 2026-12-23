@@ -12,7 +12,7 @@ Self-hosted **agentic knowledge platform** combining **hybrid RAG** (Milvus dens
 - **GraphRAG with Personalized PageRank** — Background workers extract entities and relations into Neo4j (`MENTIONS` and `RELATION` edges) and store entity embeddings in Milvus (`vazhi_kb_entities`). At query time, `query_graph` runs NetworkX Personalized PageRank (`alpha=0.85`) seeded from matched entities for multi-hop retrieval.
 - **Full KB & Document Lifecycle** — Create, rename, delete, edit, inspect chunks, and re-index knowledge bases and documents across **5 chunking presets** (`general`, `qa`, `book`, `semantic`, `separator`). Deletions and re-indexes clean external stores first (**Neo4j → Milvus → PostgreSQL**) so failures never orphan metadata.
 - **Streaming Agent Chat & Citations** — Async FastAPI + Redis/`arq` worker architecture running LangGraph with PostgreSQL checkpointed memory, live SSE token streaming, collapsible tool-call traces, `ToolErrorGuardMiddleware`, message feedback, copy/regenerate actions, and **clickable source citations** (grouped file chips + inline `[source=...]` chips opening a chunk inspector modal).
-- **Automated RAG Evaluation** — Generates benchmark QA items directly from stored chunks, measures `recall@k` and `f1@k`, and grades answers with a binary LLM-as-a-judge plus readable reasoning.
+- **Automated RAG Evaluation** — Generates benchmark QA items directly from stored chunks, measures `recall@k`, `f1@k`, `MRR`, and `ndcg@k`, and grades answers with a binary LLM-as-a-judge plus readable reasoning.
 - **Observability & Modern UI** — React + Ant Design frontend with an electric cobalt Light/Dark theme, interactive `@antv/g6` knowledge graph viewer (live-synced to theme toggles), usage dashboard (`7d`/`14d`/`30d` token volume and run outcomes), live Platform Health popover, and optional Langfuse tracing.
 
 ---
@@ -83,13 +83,12 @@ To use a hosted OpenAI-compatible provider (e.g. Groq) instead, leave `CHAT_BASE
 docker compose up -d --build
 ```
 
-The one-shot `storage-migrator` service runs schema migrations automatically before `backend` and `worker` start.
+The one-shot `storage-migrator` service runs schema migrations automatically before `backend` and `worker` start, and `ollama-init` automatically pulls `all-minilm` (or any space-separated list in `OLLAMA_PULL_MODELS`) into the persistent `ollama_data` volume once Ollama is healthy.
 
-If using local Ollama models, pull them once:
+For a fully local chat LLM as well, start with:
 
 ```bash
-docker compose exec ollama ollama pull all-minilm
-docker compose exec ollama ollama pull qwen2.5:1.5b
+OLLAMA_PULL_MODELS="all-minilm qwen2.5:1.5b" docker compose up -d --build
 ```
 
 Verify readiness:
@@ -108,6 +107,13 @@ npm run dev
 
 Open `http://localhost:5173` and sign in with your `DEV_API_KEY` (`vazhi-dev-key` by default). Vite proxies `/api` requests to `http://localhost:8000`.
 
+### 4. Run Tests
+
+```bash
+cd backend
+pytest
+```
+
 ---
 
 ## Chunking Presets
@@ -117,7 +123,7 @@ Open `http://localhost:5173` and sign in with your `DEV_API_KEY` (`vazhi-dev-key
 | `general` | Delimiter and length-based merging | Plain documents (default) |
 | `qa` | Question-answer pair extraction | FAQs and Q&A sheets |
 | `book` | Chapter/heading structure detection | Manuals and long structured docs |
-| `semantic` | Markdown-aware splitting with embedding-cluster fallback | Rich technical notes and essays |
+| `semantic` | Currently delegates to markdown-aware `general` splitting (embedding-based clustering planned) | Technical notes and essays |
 | `separator` | Strict delimiter splitting (sub-splits only oversized chunks) | Pre-delimited structured records |
 
 ---

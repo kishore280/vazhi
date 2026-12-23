@@ -9,6 +9,7 @@ from vazhi.repositories.conversation_repository import (
 )
 from vazhi.storage.minio import upload_attachment
 from vazhi.storage.postgres.manager import get_postgres_manager
+from vazhi.storage.postgres.models import Conversation
 
 from server.auth import require_uid
 
@@ -23,6 +24,9 @@ async def upload_message_attachment(message_id: int, file: UploadFile, uid: str 
     async with manager.get_session() as db:
         message = await MessageRepository(db).get(message_id)
         if message is None:
+            raise HTTPException(status_code=404, detail="Message not found")
+        conversation = await db.get(Conversation, message.conversation_id)
+        if conversation is None or conversation.uid != uid:
             raise HTTPException(status_code=404, detail="Message not found")
 
         data = await file.read()
