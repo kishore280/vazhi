@@ -36,11 +36,31 @@ def get_or_create_entity_collection() -> Collection:
     return collection
 
 
+def _escape_expr(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
 def add_entity(kb_id: str, entity_id: str, name: str) -> None:
     embed_model = get_embedding_model()
     vector = embed_model.encode(name)[0]
     collection = get_or_create_entity_collection()
     collection.upsert([[entity_id], [kb_id], [name], [vector]])
+    collection.flush()
+
+
+def delete_entities_by_ids(kb_id: str, entity_ids: list[str]) -> None:
+    ids = [eid for eid in entity_ids if eid]
+    if not ids:
+        return
+    collection = get_or_create_entity_collection()
+    id_list = ", ".join(f'"{_escape_expr(eid)}"' for eid in ids)
+    collection.delete(expr=f'kb_id == "{_escape_expr(kb_id)}" and entity_id in [{id_list}]')
+    collection.flush()
+
+
+def delete_kb_entities(kb_id: str) -> None:
+    collection = get_or_create_entity_collection()
+    collection.delete(expr=f'kb_id == "{_escape_expr(kb_id)}"')
     collection.flush()
 
 
@@ -53,6 +73,6 @@ def search_entities(kb_id: str, query_text: str, top_k: int = 5) -> dict[str, fl
         anns_field="embedding",
         param={"metric_type": _VECTOR_METRIC_TYPE, "params": {"nprobe": 10}},
         limit=top_k,
-        expr=f'kb_id == "{kb_id}"',
+        expr=f'kb_id == "{_escape_expr(kb_id)}"',
     )
     return {hit.id: hit.distance for hit in results[0]}

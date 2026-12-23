@@ -23,3 +23,19 @@ class KnowledgeBaseRepository:
             select(KnowledgeBase).where(KnowledgeBase.created_by == uid).order_by(KnowledgeBase.created_at.desc())
         )
         return list(result.scalars().all())
+
+    async def update_name(self, kb_id: str, name: str) -> KnowledgeBase | None:
+        kb = await self.get_by_kb_id(kb_id)
+        if kb is None:
+            return None
+        kb.name = name
+        await self.db.flush()
+        return kb
+
+    async def delete(self, kb_id: str) -> bool:
+        kb = await self.get_by_kb_id(kb_id)
+        if kb is None:
+            return False
+        await self.db.delete(kb)
+        await self.db.flush()
+        return True

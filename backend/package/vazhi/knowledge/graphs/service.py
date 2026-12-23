@@ -162,3 +162,82 @@ async def index_document_into_graph(
     await write_task
 
     return result["total_relations"]
+
+
+def _delete_file_graph_sync(driver, kb_id: str, file_id: str) -> list[str]:
+    """Delete a file's chunks, relations, and any entities orphaned by that removal."""
+    db_label = db_label_for(kb_id)
+    orphan_ids: list[str] = []
+
+    with driver.session() as session:
+        # 1. Track entities mentioned by this file before removing edges.
+        affected = session.run(
+            f"""
+            MATCH (:Chunk:VazhiKB:`{db_label}` {{kb_id: $kb_id, file_id: $file_id}})-[:MENTIONS]->(e:Entity:VazhiKB:`{db_label}` {{kb_id: $kb_id}})
+            RETURN DISTINCT e.entity_id AS entity_id
+            """,
+            kb_id=kb_id,
+            file_id=file_id,
+        )
+        affected_ids = [row["entity_id"] for row in affected if row["entity_id"]]
+
+        # 2. Delete RELATION edges sourced from this file and DETACH DELETE its Chunk nodes.
+        session.run(
+            f"""
+            MATCH ()-[r:RELATION {{kb_id: $kb_id, file_id: $file_id}}]->()
+            DELETE r
+            """,
+            kb_id=kb_id,
+            file_id=file_id,
+        )
+        session.run(
+            f"""
+            MATCH (c:Chunk:VazhiKB:`{db_label}` {{kb_id: $kb_id, file_id: $file_id}})
+            DETACH DELETE c
+            """,
+            kb_id=kb_id,
+            file_id=file_id,
+        )
+
+        # 3. Remove entities that no longer have any MENTIONS edges from remaining chunks.
+        if affected_ids:
+            deleted = session.run(
+                f"""
+                MATCH (e:Entity:VazhiKB:`{db_label}` {{kb_id: $kb_id}})
+                WHERE e.entity_id IN $affected_ids
+                  AND NOT (:Chunk:VazhiKB:`{db_label}` {{kb_id: $kb_id}})-[:MENTIONS]->(e)
+                WITH e, e.entity_id AS entity_id
+                DETACH DELETE e
+                RETURN entity_id
+                """,
+                kb_id=kb_id,
+                affected_ids=affected_ids,
+            )
+            orphan_ids = [row["entity_id"] for row in deleted if row["entity_id"]]
+
+    return orphan_ids
+
+
+async def delete_file_graph(kb_id: str, file_id: str) -> list[str]:
+    """Mirror Yuxi's delete_file_graph: clean Neo4j first, then Milvus entity embeddings."""
+    conn = get_shared_neo4j_connection()
+    orphan_ids = await asyncio.to_thread(_delete_file_graph_sync, conn.driver, kb_id, file_id)
+    if orphan_ids:
+        await asyncio.to_thread(entity_store.delete_entities_by_ids, kb_id, orphan_ids)
+    return orphan_ids
+
+
+def _delete_kb_graph_sync(driver, kb_id: str) -> None:
+    db_label = db_label_for(kb_id)
+    with driver.session() as session:
+        session.run(
+            f"MATCH (n:VazhiKB:`{db_label}` {{kb_id: $kb_id}}) DETACH DELETE n",
+            kb_id=kb_id,
+        )
+
+
+async def delete_kb_graph(kb_id: str) -> None:
+    """Mirror Yuxi's delete_graph: wipe Neo4j subgraph and drop KB entity vectors."""
+    conn = get_shared_neo4j_connection()
+    await asyncio.to_thread(_delete_kb_graph_sync, conn.driver, kb_id)
+    await asyncio.to_thread(entity_store.delete_kb_entities, kb_id)

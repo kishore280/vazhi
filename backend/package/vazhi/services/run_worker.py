@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import socket
+import time
 import uuid
 from datetime import timedelta
 from typing import Any
@@ -11,7 +12,7 @@ from typing import Any
 from arq.worker import RetryJob
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.exc import OperationalError
 
@@ -19,6 +20,7 @@ from vazhi.agents.context import VazhiContext
 from vazhi.agents.middlewares.steer import SteerMiddleware
 from vazhi.agents.middlewares.subagent_task import create_subagent_task_middleware
 from vazhi.agents.middlewares.token_usage import TokenUsageMiddleware
+from vazhi.agents.middlewares.tool_error_guard import ToolErrorGuardMiddleware
 from vazhi.agents.state import VazhiAgentState
 from vazhi.agents.toolkits.graph_tools import query_graph
 from vazhi.agents.toolkits.kb_tools import list_kbs, query_kb
@@ -175,7 +177,7 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
             request_id=run.request_id,
             worker_id=owner_token,
         )
-        middleware: list[AgentMiddleware[Any, Any, Any]] = [SteerMiddleware()]
+        middleware: list[AgentMiddleware[Any, Any, Any]] = [ToolErrorGuardMiddleware(), SteerMiddleware()]
         subagent_middleware = await create_subagent_task_middleware(context)
         if subagent_middleware is not None:
             middleware.append(subagent_middleware)
@@ -184,7 +186,8 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
             model=get_chat_model(),
             system_prompt=(
                 "You can search the user's knowledge bases with query_kb and query_graph. "
-                "Call list_kbs first if you don't already know a kb_id."
+                "Call list_kbs first if you don't already know a kb_id. "
+                "When answering from retrieved documents, cite source filenames clearly."
             ),
             tools=[list_kbs, query_kb, query_graph],
             middleware=middleware,
@@ -209,6 +212,10 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
             config["tags"] = list(trace_context.tags)
         trace_id = trace_context.trace_id
 
+        run_started = time.monotonic()
+        tool_steps: list[dict[str, Any]] = []
+        collected_sources: list[dict[str, Any]] = []
+        seen_source_keys: set[tuple[str, str]] = set()
         async for mode, chunk in agent.astream(
             {"messages": [{"role": "user", "content": input_message.content}]},
             config=config,
@@ -222,7 +229,7 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
             if mode == "messages":
                 message_chunk, _metadata = chunk
                 delta = getattr(message_chunk, "content", "") or ""
-                if delta:
+                if delta and not isinstance(message_chunk, ToolMessage):
                     await _publish_event(run_id, "message-delta", {"content": delta})
                 continue
 
@@ -235,20 +242,75 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
                 run_usage = node_token_usage.get("run") if isinstance(node_token_usage, dict) else None
                 if isinstance(run_usage, dict):
                     token_usage = run_usage
+
+                for msg in node_output.get("messages") or []:
+                    if isinstance(msg, AIMessage) and getattr(msg, "tool_calls", None):
+                        for tc in msg.tool_calls:
+                            step = {
+                                "type": "tool_call",
+                                "id": tc.get("id") or uuid.uuid4().hex[:8],
+                                "name": tc.get("name", "tool"),
+                                "args": tc.get("args", {}),
+                                "status": "running",
+                            }
+                            tool_steps.append(step)
+                            await _publish_event(run_id, "tool-call", step)
+                    elif isinstance(msg, ToolMessage):
+                        preview = str(msg.content or "")[:600]
+                        matched = next(
+                            (s for s in reversed(tool_steps) if s.get("id") == getattr(msg, "tool_call_id", None)),
+                            None,
+                        )
+                        is_error = getattr(msg, "status", None) == "error"
+                        if matched is not None:
+                            matched["status"] = "error" if is_error else "done"
+                            matched["preview"] = preview
+                        artifact = getattr(msg, "artifact", None)
+                        step_sources: list[dict[str, Any]] = []
+                        if not is_error and isinstance(artifact, dict) and isinstance(artifact.get("sources"), list):
+                            for src in artifact["sources"]:
+                                if not isinstance(src, dict) or not src.get("chunk_id"):
+                                    continue
+                                key = (str(src.get("kb_id") or ""), str(src["chunk_id"]))
+                                step_sources.append(src)
+                                if key not in seen_source_keys:
+                                    seen_source_keys.add(key)
+                                    collected_sources.append(src)
+                        event_payload: dict[str, Any] = {
+                            "id": getattr(msg, "tool_call_id", None) or "",
+                            "name": getattr(msg, "name", None) or "tool",
+                            "status": "error" if is_error else "done",
+                            "preview": preview,
+                        }
+                        if step_sources:
+                            event_payload["sources"] = step_sources
+                        await _publish_event(run_id, "tool-result", event_payload)
         else:
             status = "completed"
+
+        duration_ms = int((time.monotonic() - run_started) * 1000)
 
         if status == "completed":
             final_state = await agent.aget_state(config)
             output_text = _extract_final_ai_text(final_state.values.get("messages", []))
 
         if status == "completed" and output_text:
+            extra_metadata: dict[str, Any] = {"duration_ms": duration_ms}
+            if trace_id:
+                extra_metadata["langfuse_trace_id"] = trace_id
+            if tool_steps:
+                extra_metadata["steps"] = tool_steps
+            if collected_sources:
+                extra_metadata["sources"] = collected_sources
+            total_tokens = (token_usage or {}).get("total", {}).get("total_tokens")
+            if isinstance(total_tokens, int):
+                extra_metadata["total_tokens"] = total_tokens
             async with manager.get_session() as db:
                 output_message = await MessageRepository(db).create(
                     conversation_id=input_message.conversation_id,
                     role="assistant",
                     content=output_text,
-                    extra_metadata={"langfuse_trace_id": trace_id} if trace_id else None,
+                    extra_metadata=extra_metadata,
                 )
                 output_message.run_id = run.id
                 output_message_id = output_message.id
@@ -291,7 +353,17 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
         await db.commit()
 
     if finalized:
-        await _publish_event(run_id, "run-finished", {"status": status, "message_id": output_message_id})
+        total_tokens = (token_usage or {}).get("total", {}).get("total_tokens")
+        await _publish_event(
+            run_id,
+            "run-finished",
+            {
+                "status": status,
+                "message_id": output_message_id,
+                "total_tokens": total_tokens if isinstance(total_tokens, int) else None,
+                "sources": collected_sources if status == "completed" else [],
+            },
+        )
         await _cancel_active_children(run_id)
         logger.info(f"Run {run_id} finished with status={status}")
 

@@ -20,35 +20,49 @@ async def run_evaluation(*, uid: str, kb_id: str, num_questions: int = 5) -> dic
         await db.commit()
         run_id = run.run_id
 
-    item_metrics = []
-    for idx, item in enumerate(benchmark):
-        result = await evaluate_question(
-            uid=uid,
-            kb_id=kb_id,
-            query=item["query"],
-            gold_answer=item["gold_answer"],
-            gold_chunk_ids=item["gold_chunk_ids"],
-        )
-        item_metrics.append(result["metrics"])
+    try:
+        item_metrics = []
+        for idx, item in enumerate(benchmark):
+            result = await evaluate_question(
+                uid=uid,
+                kb_id=kb_id,
+                query=item["query"],
+                gold_answer=item["gold_answer"],
+                gold_chunk_ids=item["gold_chunk_ids"],
+            )
+            item_metrics.append(result["metrics"])
+
+            async with manager.get_session() as db:
+                repo = EvalRunRepository(db)
+                run = await repo.get_by_run_id(run_id)
+                await repo.add_item(run, item_index=idx, item_data=result)
+                await db.commit()
+
+        overall_score = calculate_overall_score(item_metrics)
+        aggregate_metrics = {}
+        if item_metrics:
+            for key in item_metrics[0]:
+                numeric_values = [
+                    m[key] for m in item_metrics
+                    if key in m and isinstance(m[key], (int, float)) and not isinstance(m[key], bool)
+                ]
+                if numeric_values:
+                    aggregate_metrics[key] = sum(numeric_values) / len(numeric_values)
 
         async with manager.get_session() as db:
             repo = EvalRunRepository(db)
             run = await repo.get_by_run_id(run_id)
-            await repo.add_item(run, item_index=idx, item_data=result)
+            await repo.finalize(run, overall_score=overall_score, metrics=aggregate_metrics)
             await db.commit()
-
-    overall_score = calculate_overall_score(item_metrics)
-    aggregate_metrics = {}
-    if item_metrics:
-        for key in item_metrics[0]:
-            aggregate_metrics[key] = sum(m.get(key, 0.0) for m in item_metrics) / len(item_metrics)
-
-    async with manager.get_session() as db:
-        repo = EvalRunRepository(db)
-        run = await repo.get_by_run_id(run_id)
-        await repo.finalize(run, overall_score=overall_score, metrics=aggregate_metrics)
-        await db.commit()
-        return run.to_dict()
+            return run.to_dict()
+    except Exception:
+        async with manager.get_session() as db:
+            repo = EvalRunRepository(db)
+            run = await repo.get_by_run_id(run_id)
+            if run is not None:
+                await repo.mark_failed(run)
+                await db.commit()
+        raise
 
 
 async def list_evaluation_runs(*, uid: str, kb_id: str) -> list[dict]:

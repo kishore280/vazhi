@@ -18,7 +18,7 @@ async def get_thread_history_view(*, thread_id: str, current_uid: str, db: Async
 
     messages_result = await db.execute(
         select(Message)
-        .options(selectinload(Message.attachments))
+        .options(selectinload(Message.attachments), selectinload(Message.feedbacks))
         .where(Message.conversation_id == conversation.id)
         .order_by(Message.created_at.asc())
     )
@@ -37,6 +37,11 @@ async def get_thread_history_view(*, thread_id: str, current_uid: str, db: Async
         run = run_timing.get(message.run_id) if message.run_id else None
         item["run_started_at"] = run.to_dict()["started_at"] if run else None
         item["run_finished_at"] = run.to_dict()["finished_at"] if run else None
+        user_feedback = next(
+            (fb for fb in sorted(message.feedbacks, key=lambda f: f.created_at, reverse=True) if fb.uid == str(current_uid)),
+            None,
+        )
+        item["feedback"] = user_feedback.rating if user_feedback else None
         history.append(item)
 
     return {"history": history}

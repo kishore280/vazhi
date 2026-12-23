@@ -29,7 +29,7 @@ def get_chat_model(temperature: float = 0.0):
 
     return _ToolCallChunkFixChatOpenAI(
         api_key=SecretStr(settings.groq_api_key),
-        base_url="https://api.groq.com/openai/v1",
+        base_url=settings.chat_base_url,
         model=settings.groq_model,
         temperature=temperature,
         stream_usage=True,

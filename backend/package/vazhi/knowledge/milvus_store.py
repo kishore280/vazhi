@@ -107,15 +107,77 @@ def get_or_create_collection() -> Collection:
     return collection
 
 
+def _escape_expr(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _chunk_sort_key(chunk_id: str) -> tuple[int, str]:
+    if "_chunk_" in chunk_id:
+        suffix = chunk_id.rsplit("_chunk_", 1)[-1]
+        if suffix.isdigit():
+            return (int(suffix), chunk_id)
+    return (0, chunk_id)
+
+
 async def get_sample_chunks(kb_id: str, limit: int = 5) -> list[dict]:
     collection = await _run_milvus_query_io(get_or_create_collection)
     rows = await _run_milvus_query_io(
         collection.query,
-        expr=f'kb_id == "{kb_id}"',
+        expr=f'kb_id == "{_escape_expr(kb_id)}"',
         limit=limit,
         output_fields=["id", "content"],
     )
     return [{"chunk_id": row["id"], "content": row["content"]} for row in rows]
+
+
+async def list_document_chunks(kb_id: str, doc_id: str) -> list[dict]:
+    collection = await _run_milvus_query_io(get_or_create_collection)
+    prefix = f"{_escape_expr(doc_id)}_chunk_"
+    rows = await _run_milvus_query_io(
+        collection.query,
+        expr=f'kb_id == "{_escape_expr(kb_id)}" and id like "{prefix}%"',
+        output_fields=["id", "content"],
+    )
+    rows.sort(key=lambda r: _chunk_sort_key(str(r.get("id", ""))))
+    return [{"chunk_id": row["id"], "content": row["content"]} for row in rows]
+
+
+async def get_chunk(kb_id: str, chunk_id: str) -> dict | None:
+    collection = await _run_milvus_query_io(get_or_create_collection)
+    rows = await _run_milvus_query_io(
+        collection.query,
+        expr=f'kb_id == "{_escape_expr(kb_id)}" and id == "{_escape_expr(chunk_id)}"',
+        limit=1,
+        output_fields=["id", "kb_id", "content"],
+    )
+    if not rows:
+        return None
+    row = rows[0]
+    return {"chunk_id": row["id"], "kb_id": row["kb_id"], "content": row["content"]}
+
+
+def _delete_by_expr(expr: str) -> None:
+    collection = get_or_create_collection()
+    collection.delete(expr=expr)
+    collection.flush()
+
+
+async def delete_document_chunks(kb_id: str, doc_id: str) -> list[str]:
+    """Delete all Milvus chunks belonging to a single document (Yuxi cleanup pattern)."""
+    collection = await _run_milvus_query_io(get_or_create_collection)
+    prefix = f"{_escape_expr(doc_id)}_chunk_"
+    expr = f'kb_id == "{_escape_expr(kb_id)}" and id like "{prefix}%"'
+    rows = await _run_milvus_query_io(collection.query, expr=expr, output_fields=["id"])
+    ids = [str(row["id"]) for row in rows if row.get("id")]
+    if ids:
+        id_list = ", ".join(f'"{_escape_expr(cid)}"' for cid in ids)
+        await asyncio.to_thread(_delete_by_expr, f"id in [{id_list}]")
+    return ids
+
+
+async def delete_kb_chunks(kb_id: str) -> None:
+    """Delete all Milvus chunks belonging to a knowledge base."""
+    await asyncio.to_thread(_delete_by_expr, f'kb_id == "{_escape_expr(kb_id)}"')
 
 
 async def add_document(
@@ -149,7 +211,7 @@ async def add_document(
 
 async def search(kb_id: str, query_text: str, top_k: int = 3, mode: str = "hybrid") -> list[dict]:
     collection = await _run_milvus_query_io(get_or_create_collection)
-    kb_expr = f'kb_id == "{kb_id}"'
+    kb_expr = f'kb_id == "{_escape_expr(kb_id)}"'
 
     if mode == "vector":
         embed_model = get_embedding_model()

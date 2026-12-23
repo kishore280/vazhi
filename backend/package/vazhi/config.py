@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://redis:6379"
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-20b"
+    chat_base_url: str = "https://api.groq.com/openai/v1"
     run_lease_ttl_seconds: int = 60
     run_max_retries: int = 3
     langfuse_enabled: bool = True

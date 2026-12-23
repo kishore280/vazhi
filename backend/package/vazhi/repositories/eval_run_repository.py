@@ -38,6 +38,11 @@ class EvalRunRepository:
         run.completed_at = utc_now_naive()
         await self.db.flush()
 
+    async def mark_failed(self, run: EvaluationRun) -> None:
+        run.status = "failed"
+        run.completed_at = utc_now_naive()
+        await self.db.flush()
+
     async def get_by_run_id(self, run_id: str) -> EvaluationRun | None:
         result = await self.db.execute(select(EvaluationRun).where(EvaluationRun.run_id == run_id))
         return result.scalar_one_or_none()

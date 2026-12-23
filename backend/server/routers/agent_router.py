@@ -127,6 +127,16 @@ async def get_run(run_id: str, uid: str = Depends(require_uid)):
     return {"run": run.to_dict()}
 
 
+@router.get("/threads")
+async def list_threads(limit: int = 40, uid: str = Depends(require_uid)):
+    from vazhi.repositories.conversation_repository import ConversationRepository
+
+    manager = get_postgres_manager()
+    async with manager.get_session() as db:
+        threads = await ConversationRepository(db).list_by_uid(uid=uid, limit=min(max(limit, 1), 100))
+    return {"threads": threads}
+
+
 @router.get("/thread/{thread_id}/history")
 async def get_thread_history(thread_id: str, uid: str = Depends(require_uid)):
     from vazhi.services.chat_history_service import get_thread_history_view

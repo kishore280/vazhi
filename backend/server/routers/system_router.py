@@ -42,3 +42,24 @@ async def ready(response: Response):
     if not all_ok:
         response.status_code = 503
     return {"status": "ready" if all_ok else "not_ready", "checks": checks}
+
+
+@router.get("/info")
+async def info():
+    from vazhi.config import settings
+
+    base = (settings.chat_base_url or "").lower()
+    if "ollama" in base or "localhost:11434" in base or "127.0.0.1:11434" in base:
+        chat_provider = "local"
+    elif "groq.com" in base:
+        chat_provider = "groq"
+    else:
+        chat_provider = "custom"
+
+    return {
+        "chat_model": settings.groq_model,
+        "chat_provider": chat_provider,
+        "embed_model": settings.embed_model,
+        "embed_dimension": settings.embed_dimension,
+        "rerank_model": "BAAI/bge-reranker-base" if settings.rerank_base_url else None,
+    }

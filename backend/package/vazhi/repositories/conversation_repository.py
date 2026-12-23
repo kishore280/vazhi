@@ -33,6 +33,41 @@ class ConversationRepository:
         await self.db.flush() # id irukaadhu so cant commit nu claude said need to see whaattt
         return conversation
 
+    async def list_by_uid(self, uid: str, limit: int = 40) -> list[dict]:
+        result = await self.db.execute(
+            select(Conversation)
+            .where(Conversation.uid == str(uid))
+            .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+            .limit(limit)
+        )
+        conversations = list(result.scalars().all())
+        if not conversations:
+            return []
+
+        conv_ids = [c.id for c in conversations]
+        msg_result = await self.db.execute(
+            select(Message.conversation_id, Message.role, Message.content)
+            .where(Message.conversation_id.in_(conv_ids))
+            .order_by(Message.created_at.asc(), Message.id.asc())
+        )
+        first_user_msg: dict[int, str] = {}
+        msg_count: dict[int, int] = {}
+        for conv_id, role, content in msg_result.all():
+            msg_count[conv_id] = msg_count.get(conv_id, 0) + 1
+            if role == "user" and conv_id not in first_user_msg and content:
+                cleaned = " ".join(content.strip().split())
+                if len(cleaned) > 48:
+                    cleaned = cleaned[:48].rsplit(" ", 1)[0].rstrip(".,;:!?-") + "…"
+                first_user_msg[conv_id] = cleaned
+
+        items = []
+        for c in conversations:
+            data = c.to_dict()
+            data["title"] = c.title or first_user_msg.get(c.id) or "New chat"
+            data["message_count"] = msg_count.get(c.id, 0)
+            items.append(data)
+        return items
+
 class MessageRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
