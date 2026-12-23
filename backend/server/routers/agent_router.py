@@ -66,6 +66,12 @@ async def stream_run_events(
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     uid: str = Depends(require_uid),
 ):
+    manager = get_postgres_manager()
+    async with manager.get_session() as db:
+        run = await AgentRunRepository(db).get_run(run_id)
+    if run is None or run.uid != uid:
+        raise HTTPException(status_code=404, detail="Run not found")
+
     cursor = last_event_id or after_seq
 
     async def event_source():

@@ -6,6 +6,7 @@ from langchain_core.tools import tool
 from langgraph.prebuilt.tool_node import ToolRuntime
 
 from vazhi.knowledge.graphs.ppr import query_graph as ppr_query_graph
+from vazhi.repositories.knowledge_base_repository import KnowledgeBaseRepository
 from vazhi.repositories.knowledge_document_repository import KnowledgeDocumentRepository
 from vazhi.storage.neo4j.manager import get_shared_neo4j_connection, neo4j_read
 from vazhi.storage.postgres.manager import get_postgres_manager
@@ -14,7 +15,14 @@ from vazhi.storage.postgres.manager import get_postgres_manager
 @tool(response_format="content_and_artifact")
 async def query_graph(kb_id: str, query_text: str, runtime: ToolRuntime) -> tuple[str, dict]:
     """Search a knowledge base's entity graph for information relevant to the query."""
-    _ = runtime
+    uid = str(getattr(runtime.context, "uid", "") or "")
+    manager = get_postgres_manager()
+    async with manager.get_session() as db:
+        kb = await KnowledgeBaseRepository(db).get_by_kb_id(kb_id)
+        if kb is None or kb.created_by != uid:
+            return "Knowledge base not found or access denied.", {"sources": []}
+        docs = await KnowledgeDocumentRepository(db).list_by_kb(kb_id)
+
     results = await ppr_query_graph(kb_id, query_text)
     if not results:
         return "No relevant graph context found.", {"sources": []}
@@ -30,10 +38,6 @@ async def query_graph(kb_id: str, query_text: str, runtime: ToolRuntime) -> tupl
         chunk_ids=chunk_ids,
     )
     row_by_id = {row["chunk_id"]: row for row in rows}
-
-    manager = get_postgres_manager()
-    async with manager.get_session() as db:
-        docs = await KnowledgeDocumentRepository(db).list_by_kb(kb_id)
     doc_names = {d.doc_id: d.filename for d in docs}
 
     formatted = []

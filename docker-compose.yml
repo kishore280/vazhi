@@ -134,6 +134,22 @@ services:
       timeout: 5s
       retries: 5
 
+  ollama-init:
+    image: ollama/ollama:latest
+    restart: "no"
+    environment:
+      OLLAMA_HOST: "http://ollama:11434"
+      OLLAMA_PULL_MODELS: "${OLLAMA_PULL_MODELS:-all-minilm}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for model in $$OLLAMA_PULL_MODELS; do
+          ollama list | awk '{print $$1}' | grep -Eq "^$${model}(:latest)?$$" || ollama pull "$$model"
+        done
+    depends_on:
+      ollama:
+        condition: service_healthy
+
   reranker:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8
     restart: unless-stopped
