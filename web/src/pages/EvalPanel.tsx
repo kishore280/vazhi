@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, InputNumber, Table, Tag, Empty, Spin, Tooltip } from 'antd';
-import { PlayCircleOutlined } from '@ant-design/icons';
+import { Alert, Button, InputNumber, Switch, Table, Tag, Empty, Spin, Tooltip } from 'antd';
+import { PlayCircleOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import { apiClient } from '../lib/api';
 import type { EvalRunItem } from '../lib/api';
 import './EvalPanel.css';
@@ -9,7 +9,7 @@ interface EvalRun {
   run_id: string;
   status: string;
   overall_score: number | null;
-  metrics: Record<string, number>;
+  metrics: Record<string, number | null | undefined>;
   total_items: number;
   completed_items: number;
   started_at: string;
@@ -23,12 +23,61 @@ const STATUS_COLOR: Record<string, string> = {
   pending: 'warning',
 };
 
+const RAGAS_META: Array<{
+  key: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    key: 'ragas_faithfulness',
+    label: 'Faithfulness',
+    shortLabel: 'faith',
+    description: 'Share of claims in the generated answer supported by the retrieved context.',
+  },
+  {
+    key: 'ragas_answer_relevancy',
+    label: 'Answer relevancy',
+    shortLabel: 'relevancy',
+    description: 'How directly and completely the generated answer addresses the question.',
+  },
+  {
+    key: 'ragas_context_precision',
+    label: 'Context precision',
+    shortLabel: 'ctx prec',
+    description: 'Whether relevant chunks are ranked above irrelevant chunks against the reference.',
+  },
+  {
+    key: 'ragas_context_recall',
+    label: 'Context recall',
+    shortLabel: 'ctx recall',
+    description: 'How well the retrieved context covers the information in the reference answer.',
+  },
+];
+
+function scoreTier(value: number | null | undefined): 'good' | 'mid' | 'low' | 'na' {
+  if (value == null || Number.isNaN(value)) return 'na';
+  if (value >= 0.8) return 'good';
+  if (value >= 0.5) return 'mid';
+  return 'low';
+}
+
+function getRagasAverage(metrics: Record<string, number | null | undefined> | undefined): number | null {
+  if (!metrics) return null;
+  const values = RAGAS_META.map((m) => metrics[m.key]).filter(
+    (v): v is number => typeof v === 'number' && !Number.isNaN(v)
+  );
+  if (values.length === 0) return null;
+  return values.reduce((sum, v) => sum + v, 0) / values.length;
+}
+
 export default function EvalPanel({ kbId }: { kbId: string }) {
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [numQuestions, setNumQuestions] = useState(5);
+  const [useRagas, setUseRagas] = useState(true);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<{ items: EvalRunItem[] } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -56,7 +105,7 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
     setCreating(true);
     setError(null);
     try {
-      await apiClient.runEval(kbId, { num_questions: numQuestions });
+      await apiClient.runEval(kbId, { num_questions: numQuestions, use_ragas: useRagas });
       await loadRuns();
     } catch (err) {
       setError((err as Error).message || 'Failed to start evaluation.');
@@ -93,6 +142,11 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
   }, [hasActiveRun, kbId]);
 
   const latestCompleted = runs.find((r) => r.status === 'completed' && r.overall_score != null);
+  const focusRun =
+    runs.find((r) => r.run_id === selectedRunId && r.status === 'completed') || latestCompleted;
+  const focusRagasAvg = getRagasAverage(focusRun?.metrics);
+  const hasRagasMetrics =
+    focusRun?.metrics != null && RAGAS_META.some((m) => focusRun.metrics[m.key] != null);
   const totalQuestions = runs.reduce((sum, r) => sum + (r.total_items || 0), 0);
 
   const completedRunsAsc = useMemo(
@@ -108,14 +162,14 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
       title: 'Status',
       dataIndex: 'status',
       key: 'status',
-      width: 118,
+      width: 112,
       render: (status: string) => <Tag color={STATUS_COLOR[status] || 'default'}>{status}</Tag>,
     },
     {
       title: 'Overall score',
       dataIndex: 'overall_score',
       key: 'overall_score',
-      width: 136,
+      width: 126,
       render: (v: number | null) => (
         <span className={`eval-num eval-score-text ${v != null && v >= 0.8 ? 'eval-score-good' : ''}`}>
           {v == null ? '—' : `${(v * 100).toFixed(1)}%`}
@@ -123,9 +177,37 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
       ),
     },
     {
+      title: 'MRR',
+      key: 'mrr',
+      width: 90,
+      render: (_: unknown, r: EvalRun) => {
+        const val = r.metrics?.mrr;
+        return (
+          <span className="eval-num eval-muted">
+            {typeof val === 'number' ? val.toFixed(2) : '—'}
+          </span>
+        );
+      },
+    },
+    {
+      title: 'RAGAS avg',
+      key: 'ragas_avg',
+      width: 116,
+      render: (_: unknown, r: EvalRun) => {
+        const avg = getRagasAverage(r.metrics);
+        if (avg == null) return <span className="eval-muted">—</span>;
+        const tier = scoreTier(avg);
+        return (
+          <span className={`eval-pill eval-pill-${tier} eval-num`}>
+            {(avg * 100).toFixed(0)}%
+          </span>
+        );
+      },
+    },
+    {
       title: 'Completed',
       key: 'progress',
-      width: 115,
+      width: 110,
       render: (_: unknown, r: EvalRun) => (
         <span className="eval-num eval-muted">{`${r.completed_items} / ${r.total_items}`}</span>
       ),
@@ -138,29 +220,34 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
     },
   ];
 
+  const hasDetailRagas = Boolean(
+    runDetail?.items?.some((item) => RAGAS_META.some((m) => m.key in (item.metrics || {})))
+  );
+
   const itemColumns = [
     {
       title: 'Question',
       dataIndex: 'query_text',
       key: 'query_text',
-      width: 260,
+      width: 240,
       render: (v: string) => <span className="eval-question">{v}</span>,
     },
     {
       title: 'Generated answer',
       dataIndex: 'generated_answer',
       key: 'generated_answer',
-      width: 310,
+      width: 280,
       render: (v: string | null) => <span className="eval-answer">{v || '—'}</span>,
     },
     {
       title: 'Retrieval',
       key: 'retrieval',
-      width: 190,
+      width: 195,
       render: (_: unknown, item: EvalRunItem) => (
         <div className="metric-chips">
           {Object.entries(item.metrics)
-            .filter(([k]) => k.startsWith('recall') || k.startsWith('f1'))
+            .filter(([k, v]) => (k === 'mrr' || k.startsWith('recall') || k.startsWith('f1') || k.startsWith('ndcg')) && typeof v === 'number')
+            .filter(([k]) => ['mrr', 'recall@1', 'recall@5', 'f1@5', 'ndcg@5'].includes(k))
             .map(([k, v]) => (
               <span key={k} className="metric-chip">
                 <small>{k}</small>
@@ -170,13 +257,39 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
         </div>
       ),
     },
+    ...(hasDetailRagas
+      ? [
+          {
+            title: 'RAGAS',
+            key: 'ragas',
+            width: 210,
+            render: (_: unknown, item: EvalRunItem) => (
+              <div className="metric-chips">
+                {RAGAS_META.map((meta) => {
+                  const raw = item.metrics?.[meta.key];
+                  const val = typeof raw === 'number' ? raw : null;
+                  const tier = scoreTier(val);
+                  return (
+                    <Tooltip key={meta.key} title={`${meta.label}: ${meta.description}`}>
+                      <span className={`metric-chip metric-chip-${tier}`}>
+                        <small>{meta.shortLabel}</small>
+                        <strong className="eval-num">{val == null ? 'n/a' : val.toFixed(2)}</strong>
+                      </span>
+                    </Tooltip>
+                  );
+                })}
+              </div>
+            ),
+          },
+        ]
+      : []),
     {
       title: 'Judge',
       key: 'judge',
-      width: 290,
+      width: 250,
       render: (_: unknown, item: EvalRunItem) => {
         const score = item.metrics.judge_score;
-        if (score === undefined) return '—';
+        if (score === undefined || score === null) return '—';
         const pass = Number(score) > 0.5;
         return (
           <div>
@@ -213,15 +326,23 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
           <div className="eval-stat-card">
             <span className="eval-stat-label">Recall@1</span>
             <strong className="eval-stat-value eval-num">
-              {latestCompleted?.metrics?.['recall@1'] != null
+              {typeof latestCompleted?.metrics?.['recall@1'] === 'number'
                 ? `${(latestCompleted.metrics['recall@1'] * 100).toFixed(0)}%`
+                : '—'}
+            </strong>
+          </div>
+          <div className="eval-stat-card">
+            <span className="eval-stat-label">MRR</span>
+            <strong className="eval-stat-value eval-num">
+              {typeof latestCompleted?.metrics?.mrr === 'number'
+                ? latestCompleted.metrics.mrr.toFixed(2)
                 : '—'}
             </strong>
           </div>
           <div className="eval-stat-card">
             <span className="eval-stat-label">Judge pass rate</span>
             <strong className="eval-stat-value eval-num">
-              {latestCompleted?.metrics?.judge_score != null
+              {typeof latestCompleted?.metrics?.judge_score === 'number'
                 ? `${(latestCompleted.metrics.judge_score * 100).toFixed(0)}%`
                 : '—'}
             </strong>
@@ -229,6 +350,46 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
           <div className="eval-stat-card">
             <span className="eval-stat-label">Questions evaluated</span>
             <strong className="eval-stat-value eval-num">{totalQuestions}</strong>
+          </div>
+        </div>
+      ) : null}
+
+      {hasRagasMetrics && focusRun ? (
+        <div className="ragas-panel-card">
+          <div className="ragas-panel-header">
+            <div className="ragas-panel-title-wrap">
+              <span className="ragas-panel-title">RAGAS metrics</span>
+              <span className="ragas-badge">official ragas</span>
+              <span className="eval-results-id">{focusRun.run_id.slice(0, 8)}</span>
+            </div>
+            {focusRagasAvg != null ? (
+              <span className={`eval-pill eval-pill-${scoreTier(focusRagasAvg)} eval-num`}>
+                Avg {(focusRagasAvg * 100).toFixed(0)}%
+              </span>
+            ) : null}
+          </div>
+          <div className="ragas-metrics-grid">
+            {RAGAS_META.map((meta) => {
+              const raw = focusRun.metrics[meta.key];
+              const value = typeof raw === 'number' && !Number.isNaN(raw) ? raw : null;
+              const tier = scoreTier(value);
+              const pct = value == null ? 0 : Math.max(0, Math.min(100, Math.round(value * 100)));
+              return (
+                <Tooltip key={meta.key} title={meta.description}>
+                  <div className={`ragas-metric-card ragas-metric-${tier}`}>
+                    <div className="ragas-metric-top">
+                      <span className="ragas-metric-label">{meta.label}</span>
+                      <strong className="ragas-metric-value eval-num">
+                        {value == null ? 'n/a' : `${pct}%`}
+                      </strong>
+                    </div>
+                    <div className="ragas-metric-track">
+                      <div className="ragas-metric-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                </Tooltip>
+              );
+            })}
           </div>
         </div>
       ) : null}
@@ -270,6 +431,13 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
       <div className="eval-toolbar">
         <span className="eval-toolbar-label">Questions</span>
         <InputNumber min={1} max={50} value={numQuestions} onChange={(v) => setNumQuestions(v || 5)} />
+        <Tooltip title="Score Faithfulness, Answer Relevancy, Context Precision, and Context Recall with the official ragas package. Runs extra LLM calls per question.">
+          <label className="eval-ragas-toggle">
+            <Switch size="small" checked={useRagas} onChange={setUseRagas} />
+            <span className="eval-toolbar-label">Include RAGAS</span>
+            <InfoCircleOutlined className="eval-toggle-info" />
+          </label>
+        </Tooltip>
         <Button type="primary" icon={<PlayCircleOutlined />} onClick={handleCreateRun} loading={creating}>
           Run Evaluation
         </Button>
@@ -286,7 +454,7 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
           rowClassName={(r) => (r.run_id === selectedRunId ? 'eval-row-selected' : '')}
           locale={{
             emptyText: (
-              <Empty description="No evaluation runs yet. Start one above to measure retrieval and answer quality." />
+              <Empty description="No evaluation runs yet. Start one above to measure retrieval, RAGAS, and answer quality." />
             ),
           }}
         />
@@ -309,7 +477,7 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
                 columns={itemColumns}
                 dataSource={runDetail?.items || []}
                 pagination={false}
-                scroll={{ x: 1050 }}
+                scroll={{ x: hasDetailRagas ? 1220 : 1020 }}
               />
             </div>
           )}

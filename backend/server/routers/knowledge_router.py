@@ -21,6 +21,7 @@ class UpdateKnowledgeBaseRequest(BaseModel):
 
 class RunEvaluationRequest(BaseModel):
     num_questions: int = 5
+    use_ragas: bool = True
 
 
 class IngestDocumentRequest(BaseModel):
@@ -217,7 +218,12 @@ async def query_knowledge_base(kb_id: str, body: QueryKnowledgeBaseRequest, uid:
 @router.post("/databases/{kb_id}/eval")
 async def run_evaluation(kb_id: str, body: RunEvaluationRequest, uid: str = Depends(require_uid)):
     try:
-        return await eval_run_service.run_evaluation(uid=uid, kb_id=kb_id, num_questions=body.num_questions)
+        return await eval_run_service.run_evaluation(
+            uid=uid,
+            kb_id=kb_id,
+            num_questions=body.num_questions,
+            use_ragas=body.use_ragas,
+        )
     except PermissionError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 

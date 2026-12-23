@@ -1,4 +1,5 @@
 from vazhi.knowledge.eval.metrics import calculate_retrieval_metrics, judge_correctness
+from vazhi.knowledge.eval.ragas_eval import score_with_ragas
 from vazhi.models.chat import get_chat_model
 from vazhi.services.knowledge_service import query_knowledge_base
 
@@ -21,7 +22,15 @@ async def _generate_answer(query: str, retrieved_chunks: list[dict]) -> str:
     return response.content if isinstance(response.content, str) else str(response.content)
 
 
-async def evaluate_question(*, uid: str, kb_id: str, query: str, gold_answer: str, gold_chunk_ids: list[str]) -> dict:
+async def evaluate_question(
+    *,
+    uid: str,
+    kb_id: str,
+    query: str,
+    gold_answer: str,
+    gold_chunk_ids: list[str],
+    use_ragas: bool = True,
+) -> dict:
     retrieved_chunks = await query_knowledge_base(uid=uid, kb_id=kb_id, query_text=query, top_k=10)
     generated_answer = await _generate_answer(query, retrieved_chunks)
 
@@ -29,11 +38,21 @@ async def evaluate_question(*, uid: str, kb_id: str, query: str, gold_answer: st
     retrieval_metrics = calculate_retrieval_metrics(retrieved_ids, gold_chunk_ids)
 
     judge_result = await judge_correctness(query, gold_answer, generated_answer)
-    item_metrics = {
+    item_metrics: dict[str, float | str | None] = {
         **retrieval_metrics,
         "judge_score": judge_result["score"],
         "judge_reasoning": judge_result["reasoning"],
     }
+
+    if use_ragas:
+        retrieved_contexts = [str(c.get("content", "")) for c in retrieved_chunks[:5] if c.get("content")]
+        ragas_scores = await score_with_ragas(
+            question=query,
+            answer=generated_answer,
+            contexts=retrieved_contexts,
+            reference=gold_answer,
+        )
+        item_metrics.update(ragas_scores)
 
     return {
         "query_text": query,

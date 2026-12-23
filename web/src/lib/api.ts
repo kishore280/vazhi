@@ -23,6 +23,7 @@ interface QueryRequest {
 
 interface EvalRequest {
   num_questions?: number;
+  use_ragas?: boolean;
 }
 
 interface CreateRunRequest {
@@ -84,7 +85,7 @@ export interface EvalRunItem {
   gold_answer: string;
   generated_answer: string | null;
   retrieved_chunk_ids: string[];
-  metrics: Record<string, number | string>;
+  metrics: Record<string, number | string | null>;
 }
 
 export interface ThreadSummary {
