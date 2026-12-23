@@ -229,20 +229,20 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
       title: 'Question',
       dataIndex: 'query_text',
       key: 'query_text',
-      width: 240,
+      width: 185,
       render: (v: string) => <span className="eval-question">{v}</span>,
     },
     {
       title: 'Generated answer',
       dataIndex: 'generated_answer',
       key: 'generated_answer',
-      width: 280,
+      width: 215,
       render: (v: string | null) => <span className="eval-answer">{v || '—'}</span>,
     },
     {
       title: 'Retrieval',
       key: 'retrieval',
-      width: 195,
+      width: 175,
       render: (_: unknown, item: EvalRunItem) => (
         <div className="metric-chips">
           {Object.entries(item.metrics)
@@ -262,7 +262,7 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
           {
             title: 'RAGAS',
             key: 'ragas',
-            width: 210,
+            width: 190,
             render: (_: unknown, item: EvalRunItem) => (
               <div className="metric-chips">
                 {RAGAS_META.map((meta) => {
@@ -286,7 +286,7 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
     {
       title: 'Judge',
       key: 'judge',
-      width: 250,
+      width: 235,
       render: (_: unknown, item: EvalRunItem) => {
         const score = item.metrics.judge_score;
         if (score === undefined || score === null) return '—';
@@ -477,7 +477,7 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
                 columns={itemColumns}
                 dataSource={runDetail?.items || []}
                 pagination={false}
-                scroll={{ x: hasDetailRagas ? 1220 : 1020 }}
+                scroll={{ x: hasDetailRagas ? 1000 : 810 }}
               />
             </div>
           )}

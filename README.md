@@ -4,6 +4,12 @@ Self-hosted **agentic knowledge platform** combining **hybrid RAG** (Milvus dens
 
 > *Vazhi* (வழி) means "path" in Tamil — a clear path from raw documents to cited, evaluated answers.
 
+## Demo
+
+Full end-to-end walkthrough (JWT sign-in & Demo User, hybrid RAG + BGE reranking, Neo4j knowledge graph, official `ragas==0.4.4` evaluation dashboard, clickable source citations modal, usage metrics, platform health, dark mode, and 5 chunking presets):
+
+**[Watch `docs/demo/vazhi_full_demo.mp4`](docs/demo/vazhi_full_demo.mp4)** *(73s · 1440×900 H.264)*
+
 ---
 
 ## Key Features
