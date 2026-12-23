@@ -41,6 +41,7 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const logout = useAppStore((state) => state.logout);
+  const user = useAppStore((state) => state.user);
   const themeMode = useAppStore((state) => state.themeMode);
   const setThemeMode = useAppStore((state) => state.setThemeMode);
   const threads = useChatStore((state) => state.threads);
@@ -219,6 +220,18 @@ export default function AppLayout() {
               )}
             </button>
           </Popover>
+
+          {!collapsed && user ? (
+            <div className="sidebar-user-pill" title={`${user.email} (${user.role})`}>
+              <span className="sidebar-user-avatar">
+                {(user.display_name || user.email || 'U').charAt(0).toUpperCase()}
+              </span>
+              <span className="sidebar-user-meta">
+                <span className="sidebar-user-name">{user.display_name || user.email}</span>
+                <span className="sidebar-user-email">{user.email}</span>
+              </span>
+            </div>
+          ) : null}
 
           <div className={collapsed ? 'footer-actions footer-actions-col' : 'footer-actions'}>
             <Tooltip title={isDark ? 'Switch to light mode' : 'Switch to dark mode'} placement="right">

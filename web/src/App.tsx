@@ -10,11 +10,18 @@ import Chat from './pages/Chat';
 import Usage from './pages/Usage';
 
 function App() {
-  const apiKey = useAppStore((state) => state.apiKey);
+  const token = useAppStore((state) => state.token);
+  const hydrateAuth = useAppStore((state) => state.hydrateAuth);
   const themeMode = useAppStore((state) => state.themeMode);
   const [systemDark, setSystemDark] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
   );
+
+  useEffect(() => {
+    if (token) {
+      void hydrateAuth();
+    }
+  }, [token, hydrateAuth]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -46,7 +53,7 @@ function App() {
     <ConfigProvider theme={theme}>
       <BrowserRouter>
         <Routes>
-          {!apiKey ? (
+          {!token ? (
             <>
               <Route path="/login" element={<Login />} />
               <Route path="*" element={<Navigate to="/login" />} />

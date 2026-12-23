@@ -1,25 +1,49 @@
 import { useState } from 'react';
-import { Input, Button, Alert } from 'antd';
+import { Input, Button, Alert, Divider, Segmented } from 'antd';
 import {
   SearchOutlined,
   ShareAltOutlined,
   ThunderboltOutlined,
   CheckCircleOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import { BrandMark } from '../components/BrandMark';
 import { useAppStore } from '../store/app';
 import './Login.css';
 
+const DEMO_EMAIL = 'demo@vazhi.ai';
+const DEMO_PASSWORD = 'vazhi-demo-1234';
+
+type AuthMode = 'signin' | 'signup';
+
 export default function Login() {
-  const [keyInput, setKeyInput] = useState('');
-  const loginWithKey = useAppStore((state) => state.loginWithKey);
+  const [mode, setMode] = useState<AuthMode>('signin');
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
+  const login = useAppStore((state) => state.login);
+  const register = useAppStore((state) => state.register);
   const loading = useAppStore((state) => state.loading);
   const error = useAppStore((state) => state.error);
   const clearError = useAppStore((state) => state.clearError);
 
-  const handleLogin = async () => {
-    if (!keyInput.trim() || loading) return;
-    await loginWithKey(keyInput);
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim() || !password || loading) return;
+    if (mode === 'signin') {
+      await login(email, password);
+    } else {
+      await register(email, password, displayName);
+    }
+  };
+
+  const handleDemoLogin = async () => {
+    if (loading) return;
+    setEmail(DEMO_EMAIL);
+    setPassword(DEMO_PASSWORD);
+    setMode('signin');
+    await login(DEMO_EMAIL, DEMO_PASSWORD);
   };
 
   return (
@@ -56,8 +80,26 @@ export default function Login() {
         </div>
 
         <div className="login-card">
-          <h2>Sign in to workspace</h2>
-          <p className="login-card-sub">Enter your API key to continue</p>
+          <h2>{mode === 'signin' ? 'Sign in to workspace' : 'Create your account'}</h2>
+          <p className="login-card-sub">
+            {mode === 'signin'
+              ? 'Use your account credentials or continue with the demo workspace.'
+              : 'Create a private workspace isolated to your account.'}
+          </p>
+
+          <Segmented
+            block
+            value={mode}
+            onChange={(val) => {
+              clearError();
+              setMode(val as AuthMode);
+            }}
+            options={[
+              { label: 'Sign in', value: 'signin' },
+              { label: 'Create account', value: 'signup' },
+            ]}
+            style={{ marginBottom: 18 }}
+          />
 
           {error ? (
             <Alert
@@ -69,30 +111,85 @@ export default function Login() {
             />
           ) : null}
 
-          <Input.Password
-            id="api-key-input"
-            placeholder="API key"
-            value={keyInput}
-            onChange={(e) => setKeyInput(e.target.value)}
-            onPressEnter={handleLogin}
-            size="large"
-            autoFocus
-          />
+          <form onSubmit={handleSubmit} className="login-form">
+            {mode === 'signup' ? (
+              <div className="login-field">
+                <label htmlFor="name-input" className="login-label">
+                  Name
+                </label>
+                <Input
+                  id="name-input"
+                  placeholder="Alex Rivera"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  size="large"
+                  autoComplete="name"
+                />
+              </div>
+            ) : null}
+
+            <div className="login-field">
+              <label htmlFor="email-input" className="login-label">
+                Email
+              </label>
+              <Input
+                id="email-input"
+                type="email"
+                placeholder="you@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                size="large"
+                autoComplete="email"
+                required
+              />
+            </div>
+
+            <div className="login-field">
+              <label htmlFor="password-input" className="login-label">
+                Password
+              </label>
+              <Input.Password
+                id="password-input"
+                placeholder={mode === 'signup' ? 'At least 6 characters' : 'Password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                size="large"
+                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                required
+              />
+            </div>
+
+            <Button
+              id="login-submit-btn"
+              type="primary"
+              htmlType="submit"
+              size="large"
+              block
+              loading={loading}
+              style={{ marginTop: 6, height: 42, fontWeight: 600 }}
+            >
+              {mode === 'signin' ? 'Sign in' : 'Create account'}
+            </Button>
+          </form>
+
+          <Divider plain style={{ margin: '18px 0 14px', fontSize: 12, color: 'var(--text-muted)' }}>
+            or
+          </Divider>
 
           <Button
-            id="login-continue-btn"
-            type="primary"
+            id="demo-login-btn"
             size="large"
             block
-            loading={loading}
-            onClick={handleLogin}
-            style={{ marginTop: 14, height: 42, fontWeight: 600 }}
+            icon={<UserOutlined />}
+            disabled={loading}
+            onClick={handleDemoLogin}
+            style={{ height: 42, fontWeight: 600 }}
           >
-            Continue
+            Continue as Demo User
           </Button>
 
           <p className="login-hint">
-            Configured via <code>DEV_API_KEY</code> in <code>backend/.env</code>
+            Demo: <code>{DEMO_EMAIL}</code> / <code>{DEMO_PASSWORD}</code>
           </p>
         </div>
       </div>

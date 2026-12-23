@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION_TABLE = "vazhi_schema_migrations"
-BUSINESS_SCHEMA_VERSION = 12
+BUSINESS_SCHEMA_VERSION = 13
 
 LANGGRAPH_CHECKPOINT_SETUP_LOCK_KEY = 94721802
 
@@ -131,6 +131,30 @@ class PostgresManager:
                 )
             )
         logger.info("Business tables created/checked")
+
+    async def seed_demo_user(self) -> None:
+        from vazhi.auth.security import hash_password
+        from vazhi.config import settings
+        from vazhi.repositories.user_repository import UserRepository
+
+        email = settings.demo_user_email.strip().lower()
+        async with self.get_session() as db:
+            repo = UserRepository(db)
+            existing = await repo.get_by_email(email)
+            if existing is None:
+                existing = await repo.get_by_uid(settings.demo_user_uid)
+            if existing is not None:
+                logger.info(f"Demo user already exists ({existing.email})")
+                return
+            await repo.create(
+                uid=settings.demo_user_uid,
+                email=email,
+                password_hash=hash_password(settings.demo_user_password),
+                display_name=settings.demo_user_name,
+                role="admin",
+            )
+            await db.commit()
+            logger.info(f"Seeded demo user ({email}, uid={settings.demo_user_uid})")
 
     def _ensure_langgraph_pool(self) -> AsyncConnectionPool:
         if self.langgraph_pool is None:
