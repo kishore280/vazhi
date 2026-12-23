@@ -1,3 +1,4 @@
+import math
 import uuid
 
 from vazhi.knowledge.eval.benchmark_generation import generate_benchmark
@@ -8,7 +9,7 @@ from vazhi.services.knowledge_service import _get_owned_knowledge_base
 from vazhi.storage.postgres.manager import get_postgres_manager
 
 
-async def run_evaluation(*, uid: str, kb_id: str, num_questions: int = 5) -> dict:
+async def run_evaluation(*, uid: str, kb_id: str, num_questions: int = 5, use_ragas: bool = True) -> dict:
     await _get_owned_knowledge_base(uid=uid, kb_id=kb_id)
 
     benchmark = await generate_benchmark(kb_id, num_questions=num_questions)
@@ -29,6 +30,7 @@ async def run_evaluation(*, uid: str, kb_id: str, num_questions: int = 5) -> dic
                 query=item["query"],
                 gold_answer=item["gold_answer"],
                 gold_chunk_ids=item["gold_chunk_ids"],
+                use_ragas=use_ragas,
             )
             item_metrics.append(result["metrics"])
 
@@ -39,15 +41,24 @@ async def run_evaluation(*, uid: str, kb_id: str, num_questions: int = 5) -> dic
                 await db.commit()
 
         overall_score = calculate_overall_score(item_metrics)
-        aggregate_metrics = {}
-        if item_metrics:
-            for key in item_metrics[0]:
-                numeric_values = [
-                    m[key] for m in item_metrics
-                    if key in m and isinstance(m[key], (int, float)) and not isinstance(m[key], bool)
-                ]
-                if numeric_values:
-                    aggregate_metrics[key] = sum(numeric_values) / len(numeric_values)
+        aggregate_metrics: dict[str, float] = {}
+        all_keys: dict[str, None] = {}
+        for m in item_metrics:
+            for key in m:
+                all_keys[key] = None
+
+        for key in all_keys:
+            numeric_values = [
+                float(m[key])
+                for m in item_metrics
+                if key in m
+                and isinstance(m[key], (int, float))
+                and not isinstance(m[key], bool)
+                and not math.isnan(m[key])
+                and not math.isinf(m[key])
+            ]
+            if numeric_values:
+                aggregate_metrics[key] = sum(numeric_values) / len(numeric_values)
 
         async with manager.get_session() as db:
             repo = EvalRunRepository(db)

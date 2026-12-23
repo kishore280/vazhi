@@ -148,14 +148,175 @@
 .eval-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-bottom: 16px;
+}
+
+.eval-ragas-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+
+.eval-toggle-info {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .eval-toolbar-label {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.ragas-panel-card {
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-0);
+  margin-bottom: 16px;
+}
+
+.ragas-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ragas-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ragas-panel-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ragas-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+}
+
+.ragas-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.ragas-metric-card {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ragas-metric-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ragas-metric-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.ragas-metric-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ragas-metric-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.ragas-metric-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+.ragas-metric-good .ragas-metric-value {
+  color: var(--success);
+}
+
+.ragas-metric-good .ragas-metric-fill {
+  background: var(--success);
+}
+
+.ragas-metric-mid .ragas-metric-value {
+  color: var(--warning);
+}
+
+.ragas-metric-mid .ragas-metric-fill {
+  background: var(--warning);
+}
+
+.ragas-metric-low .ragas-metric-value {
+  color: var(--error-text);
+}
+
+.ragas-metric-low .ragas-metric-fill {
+  background: var(--error);
+}
+
+.eval-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
+}
+
+.eval-pill-good {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+}
+
+.eval-pill-mid {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+
+.eval-pill-low {
+  color: var(--error-text);
+  background: var(--error-soft);
+  border-color: color-mix(in srgb, var(--error) 30%, transparent);
 }
 
 .eval-table-card {
@@ -237,6 +398,37 @@
 .metric-chip strong {
   font-size: 12px;
   color: var(--text-primary);
+}
+
+.metric-chip-good {
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+}
+
+.metric-chip-good strong {
+  color: var(--success);
+}
+
+.metric-chip-mid {
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+
+.metric-chip-mid strong {
+  color: var(--warning);
+}
+
+.metric-chip-low {
+  background: var(--error-soft);
+  border-color: color-mix(in srgb, var(--error) 30%, transparent);
+}
+
+.metric-chip-low strong {
+  color: var(--error-text);
+}
+
+.metric-chip-na strong {
+  color: var(--text-muted);
 }
 
 .judge-reasoning {
