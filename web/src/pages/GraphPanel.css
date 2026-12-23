@@ -46,10 +46,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
-  background:
-    radial-gradient(var(--border-subtle) 1px, transparent 1px),
-    var(--bg-surface);
-  background-size: 22px 22px;
+  background: var(--bg-surface);
   box-shadow: var(--shadow-0);
 }
 
