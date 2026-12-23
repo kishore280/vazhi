@@ -236,7 +236,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   regenerateLast: async (threadId: string) => {
     const { messages, sending, sendMessage } = get();
     if (sending) return;
-    const lastUser = [...messages].reverse().find((m) => m.type === 'human' && m.content.trim());
+    const lastUser = messages.findLast((m) => m.type === 'human' && m.content.trim());
     if (!lastUser) return;
     await sendMessage(threadId, lastUser.content);
   },

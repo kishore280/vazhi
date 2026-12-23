@@ -151,7 +151,7 @@ export default function Chat() {
   const headerTitle =
     activeThread?.title || (messages.length > 0 ? messages[0].content.slice(0, 48) : 'New chat');
 
-  const lastAssistantIdx = [...messages].map((m) => m.type).lastIndexOf('ai');
+  const lastAssistantIdx = messages.findLastIndex((m) => m.type === 'ai');
 
   return (
     <div className="chat">
@@ -553,19 +553,21 @@ function Composer({
     onSend(content);
   };
 
-  const handleSendOrStop = () => {
-    if (sending) {
-      onStop();
-    } else {
-      handleSend();
-    }
-  };
-
   return (
     <div className="bottom">
       <div className="message-input-wrapper">
-        <div className="input-box">
+        <form
+          className="input-box"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSend();
+          }}
+        >
+          <label htmlFor="chat-composer-input" className="visually-hidden">
+            Message
+          </label>
           <textarea
+            id="chat-composer-input"
             ref={textareaRef}
             className="user-input"
             placeholder="Ask something..."
@@ -574,6 +576,9 @@ function Composer({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
+                if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                  return;
+                }
                 handleSend();
               }
             }}
@@ -583,14 +588,15 @@ function Composer({
             <Button
               className="send-button"
               type="primary"
+              htmlType={sending ? 'button' : 'submit'}
               shape="circle"
               aria-label={sending ? 'Stop generation' : 'Send message'}
               icon={sending ? <PauseOutlined /> : <ArrowUpOutlined />}
-              onClick={handleSendOrStop}
+              onClick={sending ? onStop : undefined}
               disabled={!sending && !input.trim()}
             />
           </Tooltip>
-        </div>
+        </form>
         <p className="note">Enter to send · Shift+Enter for new line · Vazhi can make mistakes.</p>
       </div>
     </div>
