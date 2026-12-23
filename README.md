@@ -1,0 +1,164 @@
+# Vazhi
+
+Self-hosted **agentic knowledge platform** combining **hybrid RAG** (Milvus dense vectors + native BM25), **cross-encoder reranking** (BGE), **GraphRAG** (Neo4j + Personalized PageRank), **automated RAG evaluation**, and **streaming LangGraph agent chat** with clickable source citations.
+
+> *Vazhi* (வழி) means "path" in Tamil — a clear path from raw documents to cited, evaluated answers.
+
+---
+
+## Key Features
+
+- **Hybrid RAG & Reranking** — Milvus `vazhi_kb` stores dense embeddings (`all-minilm`, 384-dim) alongside native BM25 sparse vectors fused via `WeightedRanker(0.7, 0.3)`, with optional `BAAI/bge-reranker-base` cross-encoder reranking via Hugging Face TEI.
+- **GraphRAG with Personalized PageRank** — Background workers extract entities and relations into Neo4j (`MENTIONS` and `RELATION` edges) and store entity embeddings in Milvus (`vazhi_kb_entities`). At query time, `query_graph` runs NetworkX Personalized PageRank (`alpha=0.85`) seeded from matched entities for multi-hop retrieval.
+- **Full KB & Document Lifecycle** — Create, rename, delete, edit, inspect chunks, and re-index knowledge bases and documents across **5 chunking presets** (`general`, `qa`, `book`, `semantic`, `separator`). Deletions and re-indexes clean external stores first (**Neo4j → Milvus → PostgreSQL**) so failures never orphan metadata.
+- **Streaming Agent Chat & Citations** — Async FastAPI + Redis/`arq` worker architecture running LangGraph with PostgreSQL checkpointed memory, live SSE token streaming, collapsible tool-call traces, `ToolErrorGuardMiddleware`, message feedback, copy/regenerate actions, and **clickable source citations** (grouped file chips + inline `[source=...]` chips opening a chunk inspector modal).
+- **Automated RAG Evaluation** — Generates benchmark QA items directly from stored chunks, measures `recall@k` and `f1@k`, and grades answers with a binary LLM-as-a-judge plus readable reasoning.
+- **Observability & Modern UI** — React + Ant Design frontend with an electric cobalt Light/Dark theme, interactive `@antv/g6` knowledge graph viewer (live-synced to theme toggles), usage dashboard (`7d`/`14d`/`30d` token volume and run outcomes), live Platform Health popover, and optional Langfuse tracing.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["React Web UI\n(Vite · :5173)"] -->|/api proxy| API["FastAPI Server\n(:8000)"]
+    API --> PG["PostgreSQL 16\n(Metadata, Chat, Eval,\nLangGraph Checkpoints)"]
+    API --> Redis["Redis 7\n(ARQ Queue & SSE Streams)"]
+    Redis --> Worker["ARQ Worker\n(Agent Runs & Graph Indexing)"]
+    Worker --> PG
+    Worker --> LLM["Ollama / Groq\n(OpenAI-Compatible LLM)"]
+    API --> Milvus["Milvus 2.5\n(Dense + BM25 Hybrid Search)"]
+    Worker --> Milvus
+    API --> TEI["Hugging Face TEI\n(BAAI/bge-reranker-base)"]
+    Worker --> Neo4j["Neo4j 5\n(Entities & Relations)"]
+    API --> Neo4j
+    Milvus --> Etcd["etcd"]
+    Milvus --> RustFS["RustFS\n(S3-Compatible Storage)"]
+```
+
+### Data Stores
+
+| Store | Purpose |
+| --- | --- |
+| **Milvus (`:19530`)** | `vazhi_kb` (chunk text, dense vectors, BM25 sparse vectors) and `vazhi_kb_entities` (entity vectors for GraphRAG seeding) |
+| **Neo4j (`:7474` / `:7687`)** | Per-KB isolated subgraphs with `Chunk` and `Entity` nodes linked by `MENTIONS` and `RELATION` edges |
+| **PostgreSQL (`:15432`)** | Knowledge bases, document records, conversations, feedback, eval runs, and LangGraph checkpoints |
+| **Redis (`:6379`)** | `arq` background job queue, worker heartbeats, and Redis Streams for SSE token/tool delivery |
+| **RustFS (`:9000` / `:9001`)** | S3-compatible object storage backing Milvus and attachments |
+
+---
+
+## Quick Start (Local Stack with Docker)
+
+### 1. Configure Environment
+
+Copy the template and adjust values as needed:
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+For a **zero-cost fully local setup** using Ollama, set these values in `backend/.env`:
+
+```env
+DEV_API_KEY=vazhi-dev-key
+DEV_UID=dev-user
+
+GROQ_API_KEY=ollama
+GROQ_MODEL=qwen2.5:1.5b
+CHAT_BASE_URL=http://ollama:11434/v1
+
+EMBED_MODEL=all-minilm
+EMBED_BASE_URL=http://ollama:11434/v1/embeddings
+EMBED_API_KEY=ollama
+EMBED_DIMENSION=384
+RERANK_BASE_URL=http://reranker:80/rerank
+```
+
+To use a hosted OpenAI-compatible provider (e.g. Groq) instead, leave `CHAT_BASE_URL=https://api.groq.com/openai/v1` and provide your real `GROQ_API_KEY` and `GROQ_MODEL`.
+
+### 2. Start Services
+
+```bash
+docker compose up -d --build
+```
+
+The one-shot `storage-migrator` service runs schema migrations automatically before `backend` and `worker` start.
+
+If using local Ollama models, pull them once:
+
+```bash
+docker compose exec ollama ollama pull all-minilm
+docker compose exec ollama ollama pull qwen2.5:1.5b
+```
+
+Verify readiness:
+
+```bash
+curl http://localhost:8000/api/system/ready
+```
+
+### 3. Start the Web UI
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` and sign in with your `DEV_API_KEY` (`vazhi-dev-key` by default). Vite proxies `/api` requests to `http://localhost:8000`.
+
+---
+
+## Chunking Presets
+
+| Preset | Strategy | Best For |
+| --- | --- | --- |
+| `general` | Delimiter and length-based merging | Plain documents (default) |
+| `qa` | Question-answer pair extraction | FAQs and Q&A sheets |
+| `book` | Chapter/heading structure detection | Manuals and long structured docs |
+| `semantic` | Markdown-aware splitting with embedding-cluster fallback | Rich technical notes and essays |
+| `separator` | Strict delimiter splitting (sub-splits only oversized chunks) | Pre-delimited structured records |
+
+---
+
+## API Surface
+
+All `/api/knowledge/*`, `/api/graph/*`, and `/api/agent/*` endpoints require the `X-Api-Key` header.
+
+| Area | Endpoints |
+| --- | --- |
+| **System** | `GET /api/system/ready`, `GET /api/system/info` |
+| **Knowledge Bases** | `GET /POST /api/knowledge/databases`, `PUT /DELETE /api/knowledge/databases/{kb_id}` |
+| **Documents & Chunks** | `GET /POST /api/knowledge/databases/{kb_id}/documents`, `POST .../documents/upload`, `PUT /DELETE .../documents/{doc_id}`, `POST .../documents/{doc_id}/reindex`, `GET .../documents/{doc_id}/chunks`, `GET .../chunks/{chunk_id}` |
+| **Retrieval** | `POST /api/knowledge/databases/{kb_id}/query` (`mode`: `hybrid` \| `vector`, `rerank`: `bool`) |
+| **Knowledge Graph** | `GET /api/graph/{kb_id}/subgraph` |
+| **Evaluation** | `GET /POST /api/knowledge/databases/{kb_id}/eval`, `GET .../eval/{run_id}` |
+| **Agent & Usage** | `POST /api/agent/runs`, `GET /api/agent/runs/{run_id}/events` (SSE), `GET /api/agent/threads`, `GET /api/agent/thread/{thread_id}/history`, `POST /api/agent/message/{id}/feedback`, `GET /api/agent/stats` |
+
+---
+
+## Project Layout
+
+```text
+vazhi/
+├── backend/
+│   ├── package/vazhi/
+│   │   ├── agents/          # LangGraph middlewares, context, state, KB/graph toolkits
+│   │   ├── knowledge/       # Milvus store, 5 chunking presets, PDF parser, Neo4j GraphRAG & PPR
+│   │   ├── models/          # Provider-agnostic chat, embedding, and reranker clients
+│   │   ├── repositories/    # SQLAlchemy data-access layer
+│   │   ├── services/        # Queue intake, ARQ worker, KB CRUD, eval runner, chat history
+│   │   └── storage/         # Postgres models/migrations, Redis streams, Neo4j driver
+│   ├── server/              # FastAPI app, auth, and HTTP routers
+│   └── .env.example
+├── web/
+│   └── src/
+│       ├── components/      # BrandMark, SourceCitations (chips & chunk inspector modal)
+│       ├── layouts/         # AppLayout sidebar, Platform Health popover, Light/Dark switcher
+│       ├── pages/           # Login, KBList, KBDetail, GraphPanel, EvalPanel, Chat, Usage
+│       ├── store/           # Zustand stores (app & chat)
+│       └── styles/          # Cobalt editorial Light/Dark design tokens
+├── docker-compose.yml       # Full 10-service local stack
+└── features.md              # Feature status checklist
+```
