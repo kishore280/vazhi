@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { setApiKey, apiClient } from '../lib/api';
+import { setAuthToken, setUnauthorizedHandler, apiClient } from '../lib/api';
+import type { AuthUser } from '../lib/api';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -27,20 +28,53 @@ export interface QueryResult {
   rerank_score?: number;
 }
 
-const API_KEY_STORAGE_KEY = 'vazhi_api_key';
+const TOKEN_STORAGE_KEY = 'vazhi_auth_token';
+const USER_STORAGE_KEY = 'vazhi_auth_user';
 const THEME_STORAGE_KEY = 'vazhi_theme';
 
-function getStoredApiKey(): string | null {
+function getStoredToken(): string | null {
   try {
-    const key = localStorage.getItem(API_KEY_STORAGE_KEY);
-    if (key) {
-      setApiKey(key);
-      return key;
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (token) {
+      setAuthToken(token);
+      return token;
     }
   } catch {
     // localStorage may be unavailable
   }
   return null;
+}
+
+function getStoredUser(): AuthUser | null {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    if (raw) {
+      return JSON.parse(raw) as AuthUser;
+    }
+  } catch {
+    // ignore invalid JSON
+  }
+  return null;
+}
+
+function persistSession(token: string, user: AuthUser) {
+  setAuthToken(token);
+  try {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearStoredSession() {
+  setAuthToken('');
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(USER_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function getStoredThemeMode(): ThemeMode {
@@ -56,7 +90,8 @@ function getStoredThemeMode(): ThemeMode {
 }
 
 interface AppStore {
-  apiKey: string | null;
+  token: string | null;
+  user: AuthUser | null;
   themeMode: ThemeMode;
   kbs: KB[];
   selectedKbId: string | null;
@@ -68,8 +103,9 @@ interface AppStore {
   setThemeMode: (mode: ThemeMode) => void;
 
   // Auth
-  setApiKey: (key: string) => void;
-  loginWithKey: (key: string) => Promise<boolean>;
+  login: (email: string, password: string) => Promise<boolean>;
+  register: (email: string, password: string, displayName: string) => Promise<boolean>;
+  hydrateAuth: () => Promise<void>;
   logout: () => void;
 
   // KBs
@@ -103,90 +139,111 @@ interface AppStore {
   clearError: () => void;
 }
 
-export const useAppStore = create<AppStore>((set, get) => ({
-  apiKey: getStoredApiKey(),
-  themeMode: getStoredThemeMode(),
-  kbs: [],
-  selectedKbId: null,
-  documents: [],
-  loading: false,
-  error: null,
+export const useAppStore = create<AppStore>((set, get) => {
+  setUnauthorizedHandler(() => {
+    clearStoredSession();
+    set({ token: null, user: null, kbs: [], selectedKbId: null, documents: [], error: null });
+  });
 
-  setThemeMode: (mode: ThemeMode) => {
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, mode);
-    } catch {
-      // ignore storage errors
-    }
-    set({ themeMode: mode });
-  },
+  return {
+    token: getStoredToken(),
+    user: getStoredUser(),
+    themeMode: getStoredThemeMode(),
+    kbs: [],
+    selectedKbId: null,
+    documents: [],
+    loading: false,
+    error: null,
 
-  setApiKey: (key: string) => {
-    setApiKey(key);
-    try {
-      localStorage.setItem(API_KEY_STORAGE_KEY, key);
-    } catch {
-      // ignore storage errors
-    }
-    set({ apiKey: key });
-  },
-
-  loginWithKey: async (key: string) => {
-    const trimmed = key.trim();
-    if (!trimmed) return false;
-    set({ loading: true, error: null });
-    setApiKey(trimmed);
-    try {
-      const kbs = await apiClient.listKBs();
+    setThemeMode: (mode: ThemeMode) => {
       try {
-        localStorage.setItem(API_KEY_STORAGE_KEY, trimmed);
+        localStorage.setItem(THEME_STORAGE_KEY, mode);
       } catch {
         // ignore storage errors
       }
-      set({ apiKey: trimmed, kbs, error: null });
-      return true;
-    } catch (err: any) {
-      setApiKey('');
-      const status = err?.response?.status;
-      const msg =
-        status === 401
-          ? 'Invalid API key. Check DEV_API_KEY in backend/.env and try again.'
-          : (err as Error).message || 'Could not reach the backend server.';
-      set({ error: msg });
-      return false;
-    } finally {
-      set({ loading: false });
-    }
-  },
+      set({ themeMode: mode });
+    },
 
-  logout: () => {
-    setApiKey('');
-    try {
-      localStorage.removeItem(API_KEY_STORAGE_KEY);
-    } catch {
-      // ignore storage errors
-    }
-    set({ apiKey: null, kbs: [], selectedKbId: null, documents: [], error: null });
-  },
+    login: async (email: string, password: string) => {
+      set({ loading: true, error: null });
+      try {
+        const res = await apiClient.login(email.trim(), password);
+        persistSession(res.access_token, res.user);
+        set({ token: res.access_token, user: res.user, error: null });
+        return true;
+      } catch (err: any) {
+        clearStoredSession();
+        const detail = err?.response?.data?.detail;
+        set({
+          token: null,
+          user: null,
+          error: typeof detail === 'string' ? detail : (err as Error).message || 'Sign in failed.',
+        });
+        return false;
+      } finally {
+        set({ loading: false });
+      }
+    },
 
-  loadKBs: async () => {
-    const state = get();
-    if (!state.apiKey) return;
+    register: async (email: string, password: string, displayName: string) => {
+      set({ loading: true, error: null });
+      try {
+        const res = await apiClient.register(email.trim(), password, displayName.trim());
+        persistSession(res.access_token, res.user);
+        set({ token: res.access_token, user: res.user, error: null });
+        return true;
+      } catch (err: any) {
+        clearStoredSession();
+        const detail = err?.response?.data?.detail;
+        set({
+          token: null,
+          user: null,
+          error: typeof detail === 'string' ? detail : (err as Error).message || 'Registration failed.',
+        });
+        return false;
+      } finally {
+        set({ loading: false });
+      }
+    },
 
-    set({ loading: true, error: null });
-    try {
-      const kbs = await apiClient.listKBs();
-      set({ kbs });
-    } catch (err) {
-      set({ error: (err as Error).message });
-    } finally {
-      set({ loading: false });
-    }
-  },
+    hydrateAuth: async () => {
+      if (!get().token) return;
+      try {
+        const user = await apiClient.me();
+        const token = get().token;
+        if (token) persistSession(token, user);
+        set({ user });
+      } catch (err: any) {
+        if (err?.response?.status === 401) {
+          clearStoredSession();
+          set({ token: null, user: null, kbs: [], selectedKbId: null, documents: [] });
+        }
+      }
+    },
 
-  createKB: async (name: string) => {
-    const state = get();
-    if (!state.apiKey) return null;
+    logout: () => {
+      clearStoredSession();
+      set({ token: null, user: null, kbs: [], selectedKbId: null, documents: [], error: null });
+    },
+
+    loadKBs: async () => {
+      const state = get();
+      if (!state.token) return;
+
+      set({ loading: true, error: null });
+      try {
+        const kbs = await apiClient.listKBs();
+        set({ kbs });
+      } catch (err) {
+        set({ error: (err as Error).message });
+      } finally {
+        set({ loading: false });
+      }
+    },
+
+    createKB: async (name: string) => {
+      const state = get();
+      if (!state.token) return null;
 
     set({ loading: true, error: null });
     try {
@@ -331,7 +388,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
   },
 
-  clearError: () => {
-    set({ error: null });
-  },
-}));
+    clearError: () => {
+      set({ error: null });
+    },
+  };
+});

@@ -61,8 +61,10 @@ cp backend/.env.example backend/.env
 For a **zero-cost fully local setup** using Ollama, set these values in `backend/.env`:
 
 ```env
-DEV_API_KEY=vazhi-dev-key
-DEV_UID=dev-user
+JWT_SECRET_KEY=change-me-to-a-long-random-secret
+DEMO_USER_EMAIL=demo@vazhi.ai
+DEMO_USER_PASSWORD=vazhi-demo-1234
+DEMO_USER_UID=dev-user
 
 GROQ_API_KEY=ollama
 GROQ_MODEL=qwen2.5:1.5b
@@ -105,7 +107,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` and sign in with your `DEV_API_KEY` (`vazhi-dev-key` by default). Vite proxies `/api` requests to `http://localhost:8000`.
+Open `http://localhost:5173`, create an account, or click **Continue as Demo User** (`demo@vazhi.ai` / `vazhi-demo-1234`). Vite proxies `/api` requests to `http://localhost:8000`.
 
 ### 4. Run Tests
 
@@ -130,10 +132,11 @@ pytest
 
 ## API Surface
 
-All `/api/knowledge/*`, `/api/graph/*`, and `/api/agent/*` endpoints require the `X-Api-Key` header.
+All `/api/knowledge/*`, `/api/graph/*`, and `/api/agent/*` endpoints require a valid `Authorization: Bearer <token>` JWT from `/api/auth/login` or `/api/auth/register`.
 
 | Area | Endpoints |
 | --- | --- |
+| **Auth** | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` |
 | **System** | `GET /api/system/ready`, `GET /api/system/info` |
 | **Knowledge Bases** | `GET /POST /api/knowledge/databases`, `PUT /DELETE /api/knowledge/databases/{kb_id}` |
 | **Documents & Chunks** | `GET /POST /api/knowledge/databases/{kb_id}/documents`, `POST .../documents/upload`, `PUT /DELETE .../documents/{doc_id}`, `POST .../documents/{doc_id}/reindex`, `GET .../documents/{doc_id}/chunks`, `GET .../chunks/{chunk_id}` |
@@ -151,12 +154,14 @@ vazhi/
 ├── backend/
 │   ├── package/vazhi/
 │   │   ├── agents/          # LangGraph middlewares, context, state, KB/graph toolkits
+│   │   ├── auth/            # scrypt password hashing and PyJWT access tokens
 │   │   ├── knowledge/       # Milvus store, 5 chunking presets, PDF parser, Neo4j GraphRAG & PPR
 │   │   ├── models/          # Provider-agnostic chat, embedding, and reranker clients
 │   │   ├── repositories/    # SQLAlchemy data-access layer
 │   │   ├── services/        # Queue intake, ARQ worker, KB CRUD, eval runner, chat history
 │   │   └── storage/         # Postgres models/migrations, Redis streams, Neo4j driver
-│   ├── server/              # FastAPI app, auth, and HTTP routers
+│   ├── server/              # FastAPI app, JWT auth dependency, and HTTP routers
+│   ├── tests/               # Offline pytest unit test suite
 │   └── .env.example
 ├── web/
 │   └── src/
@@ -165,6 +170,6 @@ vazhi/
 │       ├── pages/           # Login, KBList, KBDetail, GraphPanel, EvalPanel, Chat, Usage
 │       ├── store/           # Zustand stores (app & chat)
 │       └── styles/          # Cobalt editorial Light/Dark design tokens
-├── docker-compose.yml       # Full 10-service local stack
+├── docker-compose.yml       # Full 12-service local stack
 └── features.md              # Feature status checklist
 ```

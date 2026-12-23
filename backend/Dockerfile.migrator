@@ -2,9 +2,12 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir sqlalchemy[asyncio]==2.0.35 asyncpg==0.31.0 pydantic-settings==2.15.0
+RUN pip install --no-cache-dir sqlalchemy[asyncio]==2.0.35 asyncpg==0.31.0 pydantic-settings==2.15.0 PyJWT==2.10.1
 
 COPY package/vazhi/config.py package/vazhi/config.py
+COPY package/vazhi/auth package/vazhi/auth
+COPY package/vazhi/repositories/__init__.py package/vazhi/repositories/__init__.py
+COPY package/vazhi/repositories/user_repository.py package/vazhi/repositories/user_repository.py
 COPY package/vazhi/storage/postgres package/vazhi/storage/postgres
 COPY package/vazhi/storage/__init__.py package/vazhi/storage/__init__.py
 COPY package/vazhi/__init__.py package/vazhi/__init__.py

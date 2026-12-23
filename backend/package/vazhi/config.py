@@ -4,8 +4,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    dev_api_key: str = "vazhi-dev-key"
-    dev_uid: str = "dev-user"
+    jwt_secret_key: str = "vazhi-change-me-in-production-jwt-secret-key"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60 * 24 * 7
+    demo_user_email: str = "demo@vazhi.ai"
+    demo_user_password: str = "vazhi-demo-1234"
+    demo_user_uid: str = "dev-user"
+    demo_user_name: str = "Demo User"
     postgres_dsn: str = "postgresql+asyncpg://vazhi:vazhi_dev_password@postgres:5432/vazhi"
     redis_url: str = "redis://redis:6379"
     groq_api_key: str = ""

@@ -118,25 +118,76 @@ export interface SystemInfo {
   rerank_model: string | null;
 }
 
-let apiKey: string = '';
+export interface AuthUser {
+  uid: string;
+  email: string;
+  display_name: string;
+  role: string;
+  is_active: boolean;
+  created_at: string | null;
+}
 
-export const setApiKey = (newKey: string) => {
-  apiKey = newKey;
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
+let authToken: string = '';
+let onUnauthorizedHandler: (() => void) | null = null;
+
+export const setAuthToken = (token: string) => {
+  authToken = token;
 };
 
-export const getApiKey = (): string => apiKey;
+export const getAuthToken = (): string => authToken;
+
+export const setUnauthorizedHandler = (handler: (() => void) | null) => {
+  onUnauthorizedHandler = handler;
+};
 
 const createClient = (): AxiosInstance => {
-  return axios.create({
+  const client = axios.create({
     baseURL: API_BASE_URL,
     headers: {
       'Content-Type': 'application/json',
-      ...(apiKey && { 'X-Api-Key': apiKey }),
+      ...(authToken && { Authorization: `Bearer ${authToken}` }),
     },
   });
+  client.interceptors.response.use(
+    (res) => res,
+    (err) => {
+      if (err?.response?.status === 401 && authToken && !String(err?.config?.url || '').startsWith('/auth/')) {
+        onUnauthorizedHandler?.();
+      }
+      return Promise.reject(err);
+    }
+  );
+  return client;
 };
 
 export const apiClient = {
+  // Auth
+  login: async (email: string, password: string): Promise<AuthResponse> => {
+    const res = await axios.post(`${API_BASE_URL}/auth/login`, { email, password });
+    return res.data;
+  },
+
+  register: async (email: string, password: string, displayName: string): Promise<AuthResponse> => {
+    const res = await axios.post(`${API_BASE_URL}/auth/register`, {
+      email,
+      password,
+      display_name: displayName,
+    });
+    return res.data;
+  },
+
+  me: async (): Promise<AuthUser> => {
+    const client = createClient();
+    const res = await client.get('/auth/me');
+    return res.data.user;
+  },
+
   // KBs
   listKBs: async () => {
     const client = createClient();
@@ -315,10 +366,14 @@ export const apiClient = {
   streamRunEvents: async function* (runId: string, signal?: AbortSignal): AsyncGenerator<SSEEvent> {
     const response = await fetch(`${API_BASE_URL}/agent/runs/${runId}/events`, {
       headers: {
-        ...(apiKey && { 'X-Api-Key': apiKey }),
+        ...(authToken && { Authorization: `Bearer ${authToken}` }),
       },
       signal,
     });
+    if (response.status === 401) {
+      onUnauthorizedHandler?.();
+      return;
+    }
     if (!response.body) return;
 
     const reader = response.body.getReader();

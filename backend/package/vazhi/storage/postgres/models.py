@@ -19,6 +19,29 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None #therlaa
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    uid: Mapped[str] = mapped_column(unique=True, index=True)
+    email: Mapped[str] = mapped_column(unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column()
+    display_name: Mapped[str] = mapped_column(default="")
+    role: Mapped[str] = mapped_column(default="user")  # "user" | "admin"
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(default=utc_now_naive)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "uid": self.uid,
+            "email": self.email,
+            "display_name": self.display_name or self.email.split("@", 1)[0],
+            "role": self.role,
+            "is_active": self.is_active,
+            "created_at": _iso(self.created_at),
+        }
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
 
