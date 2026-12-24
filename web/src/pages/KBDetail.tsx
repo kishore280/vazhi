@@ -163,6 +163,14 @@ export default function KBDetail() {
   const [editReindex, setEditReindex] = useState(true);
 
   useEffect(() => {
+    setQueryText('');
+    setLastQuery('');
+    setQueryResults([]);
+    setHasSearched(false);
+    setDocSearch('');
+    setChunksModalDoc(null);
+    setDocChunks([]);
+    setEditDoc(null);
     if (kbs.length === 0) {
       loadKBs();
     }

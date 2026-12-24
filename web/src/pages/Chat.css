@@ -546,6 +546,48 @@
   }
 }
 
+.generating-elapsed {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+.assistant-status-note {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface-muted);
+  color: var(--text-secondary);
+  font-size: 13.5px;
+}
+
+.chat-error-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.chat-error-retry {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chat-error-retry:hover {
+  opacity: 0.82;
+}
+
 .bottom {
   flex-shrink: 0;
   padding: 10px 24px 18px;
@@ -575,8 +617,8 @@
 }
 
 .kb-scope-select {
-  min-width: 170px;
-  max-width: 300px;
+  min-width: 220px;
+  max-width: 340px;
 }
 
 .input-box {
@@ -607,6 +649,10 @@
   line-height: 22px;
   max-height: 180px;
   color: var(--text-primary);
+}
+
+.user-input:focus-visible {
+  outline: none;
 }
 
 .user-input::placeholder {

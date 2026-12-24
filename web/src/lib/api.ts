@@ -59,13 +59,35 @@ export interface SSEEvent {
   event: 'message-delta' | 'tool-call' | 'tool-result' | 'run-finished';
   content?: string;
   status?: string;
-  message_id?: number;
+  message_id?: number | null;
+  error_message?: string | null;
+  duration_ms?: number | null;
   total_tokens?: number | null;
   id?: string;
   name?: string;
   args?: Record<string, unknown>;
   preview?: string;
   sources?: SourceReference[];
+}
+
+export interface AgentRunSummary {
+  id: string;
+  conversation_thread_id: string;
+  status: string;
+  request_id: string;
+  input_message_id: number | null;
+  output_message_id: number | null;
+  error_type: string | null;
+  error_message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string | null;
+}
+
+export interface ThreadViewResponse {
+  history: any[];
+  active_run: AgentRunSummary | null;
+  latest_run: AgentRunSummary | null;
 }
 
 export interface GraphNode {
@@ -329,6 +351,16 @@ export const apiClient = {
     return res.data.history;
   },
 
+  getThreadView: async (threadId: string): Promise<ThreadViewResponse> => {
+    const client = createClient();
+    const res = await client.get(`/agent/thread/${threadId}/history`);
+    return {
+      history: Array.isArray(res.data?.history) ? res.data.history : [],
+      active_run: res.data?.active_run ?? null,
+      latest_run: res.data?.latest_run ?? null,
+    };
+  },
+
   getActiveRun: async (threadId: string) => {
     const client = createClient();
     const res = await client.get(`/agent/thread/${threadId}/active_run`);
@@ -384,33 +416,66 @@ export const apiClient = {
       onUnauthorizedHandler?.();
       return;
     }
-    if (!response.body) return;
+    if (!response.ok) {
+      let detail = `Stream failed (HTTP ${response.status})`;
+      try {
+        const text = await response.text();
+        if (text) {
+          const parsed = JSON.parse(text);
+          if (typeof parsed?.detail === 'string' && parsed.detail) detail = parsed.detail;
+        }
+      } catch {
+        // keep HTTP fallback message
+      }
+      throw new Error(detail);
+    }
+    if (!response.body) {
+      throw new Error('Response stream was empty.');
+    }
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    let receivedFinished = false;
 
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
 
-      const messages = buffer.split('\n\n');
+      const messages = buffer.split(/\r?\n\r?\n/);
       buffer = messages.pop() || '';
 
       for (const raw of messages) {
-        if (!raw.trim() || raw.startsWith(':')) continue;
+        const trimmed = raw.trim();
+        if (!trimmed || trimmed.startsWith(':')) continue;
         let eventType = 'message';
         let data = '';
-        for (const line of raw.split('\n')) {
-          if (line.startsWith('event: ')) eventType = line.slice(7);
-          else if (line.startsWith('data: ')) data = line.slice(6);
+        for (const line of raw.split(/\r?\n/)) {
+          if (line.startsWith('event:')) {
+            eventType = line.slice(6).replace(/^ /, '');
+          } else if (line.startsWith('data:')) {
+            const part = line.slice(5).replace(/^ /, '');
+            data = data ? `${data}\n${part}` : part;
+          }
         }
         if (!data) continue;
-        const parsed = JSON.parse(data);
-        yield { event: eventType as SSEEvent['event'], ...parsed };
-        if (eventType === 'run-finished') return;
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = JSON.parse(data) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+        yield { event: eventType as SSEEvent['event'], ...parsed } as SSEEvent;
+        if (eventType === 'run-finished') {
+          receivedFinished = true;
+          return;
+        }
       }
+    }
+
+    if (!receivedFinished && !signal?.aborted) {
+      throw new Error('Connection closed before the response finished. Reload or retry.');
     }
   },
 };

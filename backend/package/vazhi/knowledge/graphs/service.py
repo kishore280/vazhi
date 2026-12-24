@@ -107,7 +107,7 @@ async def index_chunk_into_graph(kb_id: str, chunk_id: str, file_id: str, chunk_
     return len(relations)
 
 
-GRAPH_EXTRACTION_CONCURRENCY = 5
+GRAPH_EXTRACTION_CONCURRENCY = 1
 
 
 async def _extraction_worker(queue: asyncio.Queue, write_queue: asyncio.Queue) -> None:
@@ -147,10 +147,14 @@ async def _write_worker(kb_id: str, write_queue: asyncio.Queue, result: dict) ->
 
 
 async def index_document_into_graph(
-    ctx: dict, kb_id: str, records: list[dict], concurrency: int = GRAPH_EXTRACTION_CONCURRENCY
+    ctx: dict, kb_id: str, records: list[dict], concurrency: int | None = None
 ) -> int:
+    from vazhi.config import settings
+
     if not records or not is_graph_configured():
         return 0
+    if concurrency is None:
+        concurrency = settings.graph_extraction_concurrency
     try:
         # Verify Neo4j is reachable before spending LLM tokens on triple extraction.
         get_shared_neo4j_connection()

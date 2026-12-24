@@ -196,9 +196,16 @@ export default function Chat() {
       {error ? (
         <div className="chat-error-banner" role="alert">
           <span>{error}</span>
-          <button onClick={clearError} className="chat-error-close" aria-label="Dismiss error">
-            ×
-          </button>
+          <div className="chat-error-actions">
+            {messages.some((m) => m.type === 'human') && !sending ? (
+              <button onClick={handleRegenerate} className="chat-error-retry" type="button">
+                Retry
+              </button>
+            ) : null}
+            <button onClick={clearError} className="chat-error-close" aria-label="Dismiss error" type="button">
+              ×
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -229,6 +236,32 @@ export default function Chat() {
         highlightChunkId={activeSource?.chunkId}
         onClose={() => setActiveSource(null)}
       />
+    </div>
+  );
+}
+
+function GeneratingStatus({ label, startedAtMs }: { label: string; startedAtMs?: number }) {
+  const [elapsedSec, setElapsedSec] = useState(() =>
+    startedAtMs ? Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)) : 0
+  );
+
+  useEffect(() => {
+    if (!startedAtMs) return;
+    const update = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)));
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [startedAtMs]);
+
+  return (
+    <div className="generating-status">
+      <div className="loading-dots">
+        <div />
+        <div />
+        <div />
+      </div>
+      <span>{label}</span>
+      {elapsedSec >= 3 ? <span className="generating-elapsed">{elapsedSec}s</span> : null}
     </div>
   );
 }
@@ -541,15 +574,23 @@ const MessageList = memo(function MessageList({
                           onCiteClick={(chunkId) => onOpenInlineCitation(m.sources, chunkId)}
                         />
                       ) : m.streaming ? (
-                        <div className="generating-status">
-                          <div className="loading-dots">
-                            <div />
-                            <div />
-                            <div />
-                          </div>
-                          <span>Thinking…</span>
+                        <GeneratingStatus
+                          label={m.runStatus === 'pending' ? 'Queued…' : 'Thinking…'}
+                          startedAtMs={m.startedAtMs}
+                        />
+                      ) : (
+                        <div className="assistant-status-note" role="status">
+                          <span>
+                            {m.errorText ||
+                              'No answer was returned for this message. Click Retry to try again.'}
+                          </span>
+                          {idx === lastAssistantIdx && !sending ? (
+                            <Button size="small" icon={<ReloadOutlined />} onClick={onRegenerate}>
+                              Retry
+                            </Button>
+                          ) : null}
                         </div>
-                      ) : null}
+                      )}
                       {m.sources && m.sources.length > 0 ? (
                         <KnowledgeSourceSection
                           sources={m.sources}

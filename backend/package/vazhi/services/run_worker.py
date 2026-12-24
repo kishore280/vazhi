@@ -205,6 +205,7 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
     output_message_id: int | None = None
     token_usage: dict | None = None
     trace_id: str | None = None
+    duration_ms = 0
     try:
         async with manager.get_session() as db:
             run = await AgentRunRepository(db).get_run(run_id)
@@ -284,7 +285,14 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
 
                 if mode == "messages":
                     message_chunk, _metadata = chunk
-                    delta = getattr(message_chunk, "content", "") or ""
+                    raw_delta = getattr(message_chunk, "content", "") or ""
+                    if isinstance(raw_delta, list):
+                        delta = "".join(
+                            b.get("text", "") if isinstance(b, dict) else (b if isinstance(b, str) else "")
+                            for b in raw_delta
+                        )
+                    else:
+                        delta = str(raw_delta)
                     if delta and not isinstance(message_chunk, ToolMessage):
                         await _publish_event(run_id, "message-delta", {"content": delta})
                     continue
@@ -349,6 +357,11 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
         if status == "completed":
             final_state = await agent.aget_state(config)
             output_text = _extract_final_ai_text(final_state.values.get("messages", []))
+            if not output_text.strip():
+                output_text = (
+                    "The assistant finished without producing a final answer. "
+                    "Please try rephrasing or click Regenerate."
+                )
 
         if status == "completed" and output_text:
             extra_metadata: dict[str, Any] = {"duration_ms": duration_ms}
@@ -416,6 +429,8 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
             {
                 "status": status,
                 "message_id": output_message_id,
+                "error_message": error_message,
+                "duration_ms": duration_ms or None,
                 "total_tokens": total_tokens if isinstance(total_tokens, int) else None,
                 "sources": collected_sources if status == "completed" else [],
             },
