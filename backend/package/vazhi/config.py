@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     embed_base_url: str = "http://llama-embed:8080/v1/embeddings"
     embed_api_key: str = "local"
     embed_dimension: int = 384
+    embed_max_tokens: int = 256
+    embed_batch_size: int = 16
     milvus_uri: str = "http://milvus:19530"
     milvus_token: str = ""
     rerank_base_url: str = "http://reranker:80/rerank"
