@@ -1,12 +1,13 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Button, Tag, Tooltip, message as antdMessage } from 'antd';
+import { Button, Select, Tag, Tooltip, message as antdMessage } from 'antd';
 import {
   ArrowUpOutlined,
   CheckCircleOutlined,
   CheckOutlined,
   CloseCircleOutlined,
   CopyOutlined,
+  DatabaseOutlined,
   DislikeFilled,
   DislikeOutlined,
   DownOutlined,
@@ -72,6 +73,8 @@ export default function Chat() {
     threads,
     sending,
     error,
+    selectedKbIds,
+    setSelectedKbIds,
     startThread,
     loadHistory,
     sendMessage,
@@ -82,6 +85,7 @@ export default function Chat() {
   } = useChatStore();
 
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
+  const [knowledgeBases, setKnowledgeBases] = useState<Array<{ kb_id: string; name: string }>>([]);
   const [activeSource, setActiveSource] = useState<{
     group: GroupedSource;
     chunkId?: string | null;
@@ -93,6 +97,10 @@ export default function Chat() {
     apiClient
       .getSystemInfo()
       .then(setSystemInfo)
+      .catch(() => {});
+    apiClient
+      .listKBs()
+      .then((res: Array<{ kb_id: string; name: string }>) => setKnowledgeBases(res || []))
       .catch(() => {});
   }, []);
 
@@ -136,14 +144,20 @@ export default function Chat() {
     setActiveSource({ group, chunkId: null });
   };
 
-  const handleOpenInlineCitation = (sources: SourceReference[] | undefined, chunkId: string) => {
+  const handleOpenInlineCitation = (sources: SourceReference[] | undefined, citeRef: string) => {
     if (!sources || sources.length === 0) return;
+    const numericId = Number(citeRef);
+    const matched =
+      Number.isInteger(numericId) && numericId > 0
+        ? sources.find((s) => s.cite_id === numericId)
+        : undefined;
+    const targetChunkId = matched?.chunk_id || citeRef;
     const groups = groupSourcesByFile(sources);
     const group =
-      groups.find((g) => g.chunks.some((c) => c.chunk_id === chunkId)) ||
-      groups.find((g) => g.filename === chunkId);
+      groups.find((g) => g.chunks.some((c) => c.chunk_id === targetChunkId)) ||
+      groups.find((g) => g.filename === citeRef);
     if (group) {
-      setActiveSource({ group, chunkId });
+      setActiveSource({ group, chunkId: matched?.chunk_id || targetChunkId });
     }
   };
 
@@ -200,7 +214,14 @@ export default function Chat() {
         onOpenInlineCitation={handleOpenInlineCitation}
       />
 
-      <Composer sending={sending} onSend={handleSend} onStop={stopGeneration} />
+      <Composer
+        sending={sending}
+        knowledgeBases={knowledgeBases}
+        selectedKbIds={selectedKbIds}
+        onChangeKbIds={setSelectedKbIds}
+        onSend={handleSend}
+        onStop={stopGeneration}
+      />
 
       <SourceChunksModal
         open={Boolean(activeSource)}
@@ -267,18 +288,47 @@ const ToolTracePanel = memo(function ToolTracePanel({ steps }: { steps: ToolStep
   );
 });
 
-function preprocessCitations(content: string): string {
-  return content.replace(
+function preprocessCitations(content: string, sources?: SourceReference[]): string {
+  const byCiteId = new Map<number, SourceReference>();
+  for (const s of sources || []) {
+    if (typeof s.cite_id === 'number' && s.cite_id > 0) {
+      byCiteId.set(s.cite_id, s);
+    }
+  }
+
+  // First keep backward compatibility with legacy [source=... chunk=... score=...] markers.
+  let output = content.replace(
     /\[source=([^\s\]]+)(?:\s+chunk=([^\s\]]+))?(?:\s+score=[^\s\]]+)?\]/g,
     (_full, source, chunkId) => `[${source}](#cite:${encodeURIComponent(chunkId || source)})`
   );
+
+  // Convert adjacent numeric citations like [1][2] or [1, 2] into a single readable filename capsule.
+  if (byCiteId.size > 0) {
+    output = output.replace(
+      /(?:\[(\d{1,3})\](?:\s*\[(\d{1,3})\])*|\[(\d{1,3}(?:\s*,\s*\d{1,3})+)\])/g,
+      (full) => {
+        const nums = [...full.matchAll(/\d{1,3}/g)].map((m) => Number(m[0]));
+        const matched = nums.map((n) => byCiteId.get(n)).filter((s): s is SourceReference => Boolean(s));
+        if (matched.length === 0) return full;
+        const uniqueFiles = [...new Set(matched.map((s) => s.filename || s.doc_id || s.chunk_id))];
+        const first = matched[0];
+        const label =
+          uniqueFiles.length > 1 ? `${uniqueFiles[0]} +${uniqueFiles.length - 1}` : uniqueFiles[0];
+        return `[${label}](#cite:${encodeURIComponent(String(first.cite_id))})`;
+      }
+    );
+  }
+
+  return output;
 }
 
 const MarkdownContent = memo(function MarkdownContent({
   content,
+  sources,
   onCiteClick,
 }: {
   content: string;
+  sources?: SourceReference[];
   onCiteClick?: (chunkId: string) => void;
 }) {
   return (
@@ -310,7 +360,7 @@ const MarkdownContent = memo(function MarkdownContent({
           },
         }}
       >
-        {preprocessCitations(content)}
+        {preprocessCitations(content, sources)}
       </ReactMarkdown>
     </div>
   );
@@ -487,6 +537,7 @@ const MessageList = memo(function MessageList({
                       {m.content ? (
                         <MarkdownContent
                           content={m.content}
+                          sources={m.sources}
                           onCiteClick={(chunkId) => onOpenInlineCitation(m.sources, chunkId)}
                         />
                       ) : m.streaming ? (
@@ -529,10 +580,16 @@ const MessageList = memo(function MessageList({
 
 function Composer({
   sending,
+  knowledgeBases,
+  selectedKbIds,
+  onChangeKbIds,
   onSend,
   onStop,
 }: {
   sending: boolean;
+  knowledgeBases: Array<{ kb_id: string; name: string }>;
+  selectedKbIds: string[];
+  onChangeKbIds: (kbIds: string[]) => void;
   onSend: (content: string) => void;
   onStop: () => void;
 }) {
@@ -556,6 +613,26 @@ function Composer({
   return (
     <div className="bottom">
       <div className="message-input-wrapper">
+        {knowledgeBases.length > 0 ? (
+          <div className="composer-toolbar">
+            <span className="composer-scope-label">
+              <DatabaseOutlined />
+              <span>Scope</span>
+            </span>
+            <Select
+              mode="multiple"
+              size="small"
+              allowClear
+              maxTagCount="responsive"
+              className="kb-scope-select"
+              placeholder="All knowledge bases"
+              aria-label="Filter knowledge bases for this chat"
+              value={selectedKbIds}
+              onChange={(vals) => onChangeKbIds(vals)}
+              options={knowledgeBases.map((kb) => ({ value: kb.kb_id, label: kb.name }))}
+            />
+          </div>
+        ) : null}
         <form
           className="input-box"
           onSubmit={(e) => {

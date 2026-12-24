@@ -47,6 +47,7 @@ async def intake_request(
     content: str,
     queue_policy: str = "enqueue",
     parent_run_id: str | None = None,
+    input_metadata: dict | None = None,
 ) -> IntakeResult:
     policy = validate_queue_policy(queue_policy)
     uid_str = str(uid)
@@ -88,6 +89,7 @@ async def intake_request(
             role="user",
             content=content,
             request_id=request_id,
+            extra_metadata=input_metadata,
         )
         request_status = "rejected" if reject_without_dispatch else "queued"
         request = await request_repo.create(

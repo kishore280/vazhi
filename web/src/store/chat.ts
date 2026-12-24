@@ -39,8 +39,10 @@ interface ChatStore {
   error: string | null;
   activeRequestId: string | null;
   abortController: AbortController | null;
+  selectedKbIds: string[];
 
   startThread: (threadId: string) => void;
+  setSelectedKbIds: (kbIds: string[]) => void;
   loadThreads: () => Promise<void>;
   loadHistory: (threadId: string) => Promise<void>;
   sendMessage: (threadId: string, content: string) => Promise<void>;
@@ -59,9 +61,14 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   error: null,
   activeRequestId: null,
   abortController: null,
+  selectedKbIds: [],
 
   startThread: (threadId: string) => {
     set({ threadId, messages: [], error: null });
+  },
+
+  setSelectedKbIds: (kbIds: string[]) => {
+    set({ selectedKbIds: kbIds });
   },
 
   loadThreads: async () => {
@@ -149,7 +156,12 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     }));
 
     try {
-      const run = await apiClient.createRun({ thread_id: threadId, content });
+      const { selectedKbIds } = get();
+      const run = await apiClient.createRun({
+        thread_id: threadId,
+        content,
+        ...(selectedKbIds.length > 0 ? { kb_ids: selectedKbIds } : {}),
+      });
       set({ activeRequestId: run.request_id });
       void get().loadThreads();
 

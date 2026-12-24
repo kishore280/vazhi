@@ -32,6 +32,7 @@ class CreateRunRequest(BaseModel):
     content : str
     queue_policy: str = "enqueue"  #specify panlana queue deefault ah irkatummm
     tool_approval_mode: str | None = None
+    kb_ids: list[str] | None = None
 
 @router.post("/runs")
 async def create_run(request: CreateRunRequest, http_request: Request, uid:str = Depends(require_uid)):
@@ -41,6 +42,8 @@ async def create_run(request: CreateRunRequest, http_request: Request, uid:str =
         limit=settings.rate_limit_chat_per_min,
         window_seconds=60,
     )
+    cleaned_kb_ids = [str(k).strip() for k in (request.kb_ids or []) if str(k).strip()]
+    input_metadata = {"kb_scope": cleaned_kb_ids} if cleaned_kb_ids else None
     request_id = uuid.uuid4().hex
     manager = get_postgres_manager()
     async with manager.get_session() as db:
@@ -53,6 +56,7 @@ async def create_run(request: CreateRunRequest, http_request: Request, uid:str =
                 thread_id=request.thread_id,
                 content=request.content,
                 queue_policy=request.queue_policy,
+                input_metadata=input_metadata,
             )
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e

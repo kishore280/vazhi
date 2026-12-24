@@ -557,6 +557,28 @@
   margin: 0 auto;
 }
 
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding-left: 4px;
+}
+
+.composer-scope-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.kb-scope-select {
+  min-width: 170px;
+  max-width: 300px;
+}
+
 .input-box {
   display: flex;
   align-items: flex-end;
