@@ -49,7 +49,13 @@ async def info():
     from vazhi.config import settings
 
     base = (settings.chat_base_url or "").lower()
-    if "ollama" in base or "localhost:11434" in base or "127.0.0.1:11434" in base:
+    if (
+        "ollama" in base
+        or "llama-chat" in base
+        or "llama-embed" in base
+        or "localhost:11434" in base
+        or "127.0.0.1:11434" in base
+    ):
         chat_provider = "local"
     elif "groq.com" in base:
         chat_provider = "groq"

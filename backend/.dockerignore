@@ -1,0 +1,23 @@
+# Secrets and local state
+.env
+.env.*
+!.env.example
+
+# Python caches and local virtual environments
+.venv
+venv
+__pycache__
+*.py[cod]
+*$py.class
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+
+# Dev / test / docs not needed in runtime images
+tests
+pyproject.toml
+pyrightconfig.json
+*.md
+.git
+.gitignore

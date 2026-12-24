@@ -64,7 +64,7 @@ Copy the template and adjust values as needed:
 cp backend/.env.example backend/.env
 ```
 
-For a **zero-cost fully local setup** using Ollama, set these values in `backend/.env`:
+For a **zero-cost fully local CPU-only setup** using `llama.cpp` (`llama-embed` + `llama-chat` sharing one `1.25 GB` image instead of `8.64 GB` Ollama), set these values in `backend/.env`:
 
 ```env
 JWT_SECRET_KEY=change-me-to-a-long-random-secret
@@ -72,18 +72,18 @@ DEMO_USER_EMAIL=demo@vazhi.ai
 DEMO_USER_PASSWORD=vazhi-demo-1234
 DEMO_USER_UID=dev-user
 
-GROQ_API_KEY=ollama
+GROQ_API_KEY=local
 GROQ_MODEL=qwen2.5:1.5b
-CHAT_BASE_URL=http://ollama:11434/v1
+CHAT_BASE_URL=http://llama-chat:8080/v1
 
 EMBED_MODEL=all-minilm
-EMBED_BASE_URL=http://ollama:11434/v1/embeddings
-EMBED_API_KEY=ollama
+EMBED_BASE_URL=http://llama-embed:8080/v1/embeddings
+EMBED_API_KEY=local
 EMBED_DIMENSION=384
 RERANK_BASE_URL=http://reranker:80/rerank
 ```
 
-To use a hosted OpenAI-compatible provider (e.g. Groq) instead, leave `CHAT_BASE_URL=https://api.groq.com/openai/v1` and provide your real `GROQ_API_KEY` and `GROQ_MODEL`.
+To use a hosted OpenAI-compatible provider (e.g. Groq) instead, leave `CHAT_BASE_URL=https://api.groq.com/openai/v1` and provide your real `GROQ_API_KEY` and `GROQ_MODEL` (you can also pass `LLAMA_PULL_CHAT=false` to skip downloading the local chat GGUF).
 
 ### 2. Start Services
 
@@ -91,12 +91,12 @@ To use a hosted OpenAI-compatible provider (e.g. Groq) instead, leave `CHAT_BASE
 docker compose up -d --build
 ```
 
-The one-shot `storage-migrator` service runs schema migrations automatically before `backend` and `worker` start, and `ollama-init` automatically pulls `all-minilm` (or any space-separated list in `OLLAMA_PULL_MODELS`) into the persistent `ollama_data` volume once Ollama is healthy.
+The one-shot `storage-migrator` service runs schema migrations automatically before `backend` and `worker` start (sharing the single multi-stage `uv` `vazhi-app:latest` image), and `llama-init` automatically downloads the quantized GGUF models (`all-MiniLM-L6-v2-Q8_0.gguf` and `qwen2.5-1.5b-instruct-q4_k_m.gguf`) into the persistent `llama_models` volume.
 
-For a fully local chat LLM as well, start with:
+For hosted chat APIs (skipping the local chat GGUF download), start with:
 
 ```bash
-OLLAMA_PULL_MODELS="all-minilm qwen2.5:1.5b" docker compose up -d --build
+LLAMA_PULL_CHAT=false docker compose up -d --build
 ```
 
 Verify readiness:
