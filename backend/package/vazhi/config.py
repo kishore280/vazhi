@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     rerank_api_key: str = ""
     rerank_model: str = "BAAI/bge-reranker-base"
     graph_enabled: bool = True
+    graph_extraction_concurrency: int = 1
     neo4j_uri: str = "bolt://graph:7687"
     neo4j_username: str = "neo4j"
     neo4j_password: str = "vazhi_dev_password"

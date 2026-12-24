@@ -248,7 +248,7 @@ export const useAppStore = create<AppStore>((set, get) => {
     set({ loading: true, error: null });
     try {
       const newKB = await apiClient.createKB({ name });
-      set({ kbs: [newKB, ...state.kbs] });
+      set((s) => ({ kbs: [newKB, ...s.kbs] }));
       return newKB;
     } catch (err) {
       set({ error: (err as Error).message });
@@ -297,14 +297,18 @@ export const useAppStore = create<AppStore>((set, get) => {
   },
 
   loadDocuments: async (kbId: string) => {
-    set({ loading: true, error: null });
+    set({ loading: true, error: null, selectedKbId: kbId, ...(get().selectedKbId !== kbId ? { documents: [] } : {}) });
     try {
       const documents = await apiClient.listDocuments(kbId);
+      if (get().selectedKbId !== kbId) return;
       set({ documents });
     } catch (err) {
+      if (get().selectedKbId !== kbId) return;
       set({ error: (err as Error).message });
     } finally {
-      set({ loading: false });
+      if (get().selectedKbId === kbId) {
+        set({ loading: false });
+      }
     }
   },
 

@@ -94,7 +94,9 @@ class MessageRepository:
 
     async def list_by_conversation(self, conversation_id: int) -> list[Message]:
         result = await self.db.execute(
-            select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at.asc())
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at.asc(), Message.id.asc())
         )
         return list(result.scalars().all())
 

@@ -82,17 +82,19 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
   const [runDetail, setRunDetail] = useState<{ items: EvalRunItem[] } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
-  const loadRuns = async (silent = false) => {
+  const loadRuns = async (silent = false, forceSelectFirst = false) => {
     if (!silent) setLoading(true);
     try {
       const data = await apiClient.listEvals(kbId);
       setRuns(data);
       setError(null);
-      if (!silent && !selectedRunId) {
-        const firstCompleted = data.find((r: EvalRun) => r.status === 'completed');
-        if (firstCompleted) {
-          void handleSelectRun(firstCompleted.run_id);
-        }
+      const firstCompleted = data.find((r: EvalRun) => r.status === 'completed');
+      const selectedStillCompleted =
+        !forceSelectFirst &&
+        selectedRunId &&
+        data.some((r: EvalRun) => r.run_id === selectedRunId && r.status === 'completed');
+      if (firstCompleted && !selectedStillCompleted) {
+        void handleSelectRun(firstCompleted.run_id);
       }
     } catch (err) {
       setError((err as Error).message || 'Failed to load evaluation runs.');
@@ -129,17 +131,21 @@ export default function EvalPanel({ kbId }: { kbId: string }) {
   };
 
   useEffect(() => {
-    loadRuns();
+    setSelectedRunId(null);
+    setRunDetail(null);
+    setRuns([]);
+    setError(null);
+    void loadRuns(false, true);
   }, [kbId]);
 
   const hasActiveRun = runs.some((r) => r.status === 'pending' || r.status === 'running');
   useEffect(() => {
     if (!hasActiveRun) return;
     const timer = window.setInterval(() => {
-      loadRuns(true);
+      void loadRuns(true);
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [hasActiveRun, kbId]);
+  }, [hasActiveRun, kbId, selectedRunId]);
 
   const latestCompleted = runs.find((r) => r.status === 'completed' && r.overall_score != null);
   const focusRun =

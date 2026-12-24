@@ -90,6 +90,7 @@ async def stream_run_events(
         redis = get_async_redis()
         last_id = cursor
         elapsed = 0.0
+        idle_ticks = 0
 
         while elapsed < SSE_MAX_CONNECTION_MINUTES * 60:
             entries = await redis.xread(
@@ -97,6 +98,23 @@ async def stream_run_events(
             )
             if not entries:
                 elapsed += SSE_POLL_INTERVAL_SECONDS
+                idle_ticks += 1
+                if idle_ticks >= 2:
+                    idle_ticks = 0
+                    async with manager.get_session() as db:
+                        current_run = await AgentRunRepository(db).get_run(run_id)
+                    if current_run is not None and current_run.status in AGENT_RUN_TERMINAL_STATUSES:
+                        yield format_sse(
+                            {
+                                "status": current_run.status,
+                                "message_id": current_run.output_message_id,
+                                "error_message": current_run.error_message,
+                                "total_tokens": (current_run.token_usage or {}).get("total", {}).get("total_tokens"),
+                                "sources": [],
+                            },
+                            event="run-finished",
+                        )
+                        return
                 if elapsed % SSE_HEARTBEAT_SECONDS < SSE_POLL_INTERVAL_SECONDS:
                     yield format_heartbeat()
                 continue
@@ -110,6 +128,7 @@ async def stream_run_events(
                     if event_type == "run-finished":
                         return
             elapsed = 0.0
+            idle_ticks = 0
 
     return StreamingResponse(
         event_source(),
