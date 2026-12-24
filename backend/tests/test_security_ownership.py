@@ -24,20 +24,18 @@ def _fake_manager(db):
 
 
 async def test_query_graph_denies_other_users_kb():
-    fake_db = MagicMock()
-    runtime = SimpleNamespace(context=SimpleNamespace(uid="user-a"))
-    other_kb = SimpleNamespace(kb_id="kb-1", created_by="user-b")
+    runtime = SimpleNamespace(context=SimpleNamespace(uid="user-a", allowed_kb_ids=["kb-1"]))
 
     with (
-        patch.object(graph_tools, "get_postgres_manager", return_value=_fake_manager(fake_db)),
-        patch.object(graph_tools.KnowledgeBaseRepository, "get_by_kb_id", AsyncMock(return_value=other_kb)),
+        patch("vazhi.agents.toolkits.kb_tools.list_knowledge_bases", AsyncMock(return_value=[])),
+        patch.object(graph_tools, "is_graph_configured", return_value=True),
         patch.object(graph_tools, "ppr_query_graph", AsyncMock()) as mock_ppr,
     ):
         text, artifact = await graph_tools.query_graph.coroutine(
-            kb_id="kb-1", query_text="secret", runtime=runtime
+            query="secret", kb_name="Other Users KB", runtime=runtime
         )
 
-    assert "access denied" in text.lower()
+    assert "no accessible knowledge bases" in text.lower()
     assert artifact == {"sources": []}
     mock_ppr.assert_not_called()
 

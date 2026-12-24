@@ -30,6 +30,7 @@ interface CreateRunRequest {
   thread_id: string;
   content: string;
   queue_policy?: string;
+  kb_ids?: string[];
 }
 
 export interface ToolStep {
@@ -42,14 +43,16 @@ export interface ToolStep {
 }
 
 export interface SourceReference {
+  cite_id?: number;
   kb_id: string;
+  kb_name?: string;
   doc_id?: string | null;
   chunk_id: string;
   filename: string;
   score: number;
   rerank_score?: number | null;
   content: string;
-  tool?: 'query_kb' | 'query_graph' | string;
+  tool?: 'kb_search' | 'query_kb' | 'query_graph' | string;
 }
 
 export interface SSEEvent {

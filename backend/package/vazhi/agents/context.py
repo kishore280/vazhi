@@ -55,6 +55,7 @@ class VazhiContext:
     worker_id: str | None = None
     tools: list[str] | None = None
     mcps: list[str] | None = None
+    allowed_kb_ids: list[str] | None = None
     summary_threshold: int = DEFAULT_SUMMARY_THRESHOLD_K
     summary_keep_messages: int = DEFAULT_SUMMARY_KEEP_MESSAGES
     summary_prompt: str | None = None

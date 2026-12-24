@@ -138,7 +138,9 @@ export function SourceChunksModal({
               >
                 <div className="source-chunk-header">
                   <div className="source-chunk-meta">
-                    <span className="source-chunk-rank">#{idx + 1}</span>
+                    <span className="source-chunk-rank">
+                      {typeof chunk.cite_id === 'number' ? `[${chunk.cite_id}]` : `#${idx + 1}`}
+                    </span>
                     <Tag
                       icon={isGraph ? <ShareAltOutlined /> : <SearchOutlined />}
                       color={isGraph ? 'cyan' : 'blue'}
@@ -147,6 +149,9 @@ export function SourceChunksModal({
                     >
                       {isGraph ? 'GraphRAG' : 'Hybrid RAG'}
                     </Tag>
+                    {chunk.kb_name ? (
+                      <span className="source-chunk-kb">{chunk.kb_name}</span>
+                    ) : null}
                     <span className="source-chunk-score">
                       {typeof chunk.rerank_score === 'number' ? 'Rerank' : 'Score'}{' '}
                       {Number(displayScore || 0).toFixed(3)}

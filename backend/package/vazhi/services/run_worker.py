@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.exc import OperationalError
 
+from vazhi.agents.citations import citation_scope
 from vazhi.agents.context import VazhiContext
 from vazhi.agents.mcp.service import get_tools_from_all_servers
 from vazhi.agents.middlewares.steer import SteerMiddleware
@@ -24,13 +25,14 @@ from vazhi.agents.middlewares.token_usage import TokenUsageMiddleware
 from vazhi.agents.middlewares.tool_error_guard import ToolErrorGuardMiddleware
 from vazhi.agents.state import VazhiAgentState
 from vazhi.agents.toolkits.graph_tools import query_graph
-from vazhi.agents.toolkits.kb_tools import list_kbs, query_kb
+from vazhi.agents.toolkits.kb_tools import kb_list_documents, kb_search
 from vazhi.models.chat import get_chat_model
 from vazhi.repositories.agent_run_repository import (
     AgentRunAttemptRepository,
     AgentRunRepository,
 )
 from vazhi.repositories.conversation_repository import MessageRepository
+from vazhi.services import knowledge_service
 from vazhi.services.langfuse_service import build_run_context, flush_langfuse
 from vazhi.storage.postgres.manager import get_postgres_manager
 from vazhi.storage.postgres.models import utc_now_naive
@@ -131,6 +133,50 @@ def _extract_final_ai_text(messages: list) -> str:
     return ""
 
 
+async def _load_kb_prompt_context(uid: str, requested_kb_ids: list[str] | None) -> tuple[list[str] | None, str]:
+    """Load owned knowledge bases (optionally scoped by UI selection) for the system prompt."""
+    owned_kbs = await knowledge_service.list_knowledge_bases(uid=uid)
+    requested_set = {str(k).strip() for k in (requested_kb_ids or []) if str(k).strip()} or None
+    if requested_set is not None:
+        active_kbs = [kb for kb in owned_kbs if kb.kb_id in requested_set]
+        allowed_ids = [kb.kb_id for kb in active_kbs]
+    else:
+        active_kbs = owned_kbs
+        allowed_ids = None
+
+    if not active_kbs:
+        return allowed_ids, "None available in the current selection."
+
+    lines: list[str] = []
+    for kb in active_kbs[:20]:
+        try:
+            docs = await knowledge_service.list_documents(uid=uid, kb_id=kb.kb_id)
+        except Exception:  # noqa: BLE001
+            docs = []
+        if docs:
+            names = ", ".join((d.get("filename") or "document") for d in docs[:10])
+            extra = f" (+{len(docs) - 10} more)" if len(docs) > 10 else ""
+            lines.append(f'- "{kb.name}" ({len(docs)} docs: {names}{extra})')
+        else:
+            lines.append(f'- "{kb.name}" (0 docs)')
+    return allowed_ids, "\n".join(lines)
+
+
+def build_agent_system_prompt(kb_summary: str) -> str:
+    return (
+        "You are Vazhi, a grounded knowledge-base assistant.\n\n"
+        f"Available knowledge bases in this chat:\n{kb_summary}\n\n"
+        "Rules:\n"
+        "- NEVER ask the user for a knowledge base ID (kb_id). Call tools directly.\n"
+        "- For factual or specific questions about documents, call kb_search immediately (omit kb_name to search all).\n"
+        "- For questions about what documents exist or to summarize a knowledge base, call kb_list_documents and kb_search.\n"
+        "- For entity relationships or multi-hop connections, call query_graph.\n"
+        "- Tool passages are numbered [1], [2], etc. Cite claims inline using ONLY those exact bracket numbers (e.g. [1]). "
+        "Never invent citation numbers that were not returned by a tool.\n"
+        "- If the retrieved passages do not answer the question, state clearly that the documents do not contain that information."
+    )
+
+
 async def execute_agent_run(ctx: dict, run_id: str) -> None:
     from vazhi.config import settings
 
@@ -170,6 +216,10 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
         if run is None or input_message is None:
             raise RuntimeError(f"Run {run_id} or its input message is missing")
 
+        input_meta = input_message.extra_metadata if isinstance(input_message.extra_metadata, dict) else {}
+        requested_kb_ids = input_meta.get("kb_scope") if isinstance(input_meta.get("kb_scope"), list) else None
+        allowed_kb_ids, kb_summary = await _load_kb_prompt_context(run.uid, requested_kb_ids)
+
         checkpointer = await manager.setup_langgraph_checkpointer()
         context = VazhiContext(
             run_id=run.id,
@@ -177,13 +227,14 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
             uid=run.uid,
             request_id=run.request_id,
             worker_id=owner_token,
+            allowed_kb_ids=allowed_kb_ids,
         )
         middleware: list[AgentMiddleware[Any, Any, Any]] = [ToolErrorGuardMiddleware(), SteerMiddleware()]
         subagent_middleware = await create_subagent_task_middleware(context)
         if subagent_middleware is not None:
             middleware.append(subagent_middleware)
         middleware.append(TokenUsageMiddleware())
-        tools: list[Any] = [list_kbs, query_kb, query_graph]
+        tools: list[Any] = [kb_list_documents, kb_search, query_graph]
         if settings.vazhi_mcp_servers.strip():
             mcp_tools = await get_tools_from_all_servers()
             if mcp_tools:
@@ -192,11 +243,7 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
 
         agent = create_agent(
             model=get_chat_model(),
-            system_prompt=(
-                "You can search the user's knowledge bases with query_kb and query_graph. "
-                "Call list_kbs first if you don't already know a kb_id. "
-                "When answering from retrieved documents, cite source filenames clearly."
-            ),
+            system_prompt=build_agent_system_prompt(kb_summary),
             tools=tools,
             middleware=middleware,
             context_schema=VazhiContext,
@@ -224,77 +271,78 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
         tool_steps: list[dict[str, Any]] = []
         collected_sources: list[dict[str, Any]] = []
         seen_source_keys: set[tuple[str, str]] = set()
-        async for mode, chunk in agent.astream(
-            {"messages": [{"role": "user", "content": input_message.content}]},
-            config=config,
-            context=context,
-            stream_mode=["updates", "messages"],
-        ):
-            if await _is_cancel_requested(run_id):
-                status = "cancelled"
-                break
+        with citation_scope():
+            async for mode, chunk in agent.astream(
+                {"messages": [{"role": "user", "content": input_message.content}]},
+                config=config,
+                context=context,
+                stream_mode=["updates", "messages"],
+            ):
+                if await _is_cancel_requested(run_id):
+                    status = "cancelled"
+                    break
 
-            if mode == "messages":
-                message_chunk, _metadata = chunk
-                delta = getattr(message_chunk, "content", "") or ""
-                if delta and not isinstance(message_chunk, ToolMessage):
-                    await _publish_event(run_id, "message-delta", {"content": delta})
-                continue
-
-            if not isinstance(chunk, dict):
-                continue
-            for node_output in chunk.values():
-                if not isinstance(node_output, dict):
+                if mode == "messages":
+                    message_chunk, _metadata = chunk
+                    delta = getattr(message_chunk, "content", "") or ""
+                    if delta and not isinstance(message_chunk, ToolMessage):
+                        await _publish_event(run_id, "message-delta", {"content": delta})
                     continue
-                node_token_usage = node_output.get("token_usage")
-                run_usage = node_token_usage.get("run") if isinstance(node_token_usage, dict) else None
-                if isinstance(run_usage, dict):
-                    token_usage = run_usage
 
-                for msg in node_output.get("messages") or []:
-                    if isinstance(msg, AIMessage) and getattr(msg, "tool_calls", None):
-                        for tc in msg.tool_calls:
-                            step = {
-                                "type": "tool_call",
-                                "id": tc.get("id") or uuid.uuid4().hex[:8],
-                                "name": tc.get("name", "tool"),
-                                "args": tc.get("args", {}),
-                                "status": "running",
+                if not isinstance(chunk, dict):
+                    continue
+                for node_output in chunk.values():
+                    if not isinstance(node_output, dict):
+                        continue
+                    node_token_usage = node_output.get("token_usage")
+                    run_usage = node_token_usage.get("run") if isinstance(node_token_usage, dict) else None
+                    if isinstance(run_usage, dict):
+                        token_usage = run_usage
+
+                    for msg in node_output.get("messages") or []:
+                        if isinstance(msg, AIMessage) and getattr(msg, "tool_calls", None):
+                            for tc in msg.tool_calls:
+                                step = {
+                                    "type": "tool_call",
+                                    "id": tc.get("id") or uuid.uuid4().hex[:8],
+                                    "name": tc.get("name", "tool"),
+                                    "args": tc.get("args", {}),
+                                    "status": "running",
+                                }
+                                tool_steps.append(step)
+                                await _publish_event(run_id, "tool-call", step)
+                        elif isinstance(msg, ToolMessage):
+                            preview = str(msg.content or "")[:600]
+                            matched = next(
+                                (s for s in reversed(tool_steps) if s.get("id") == getattr(msg, "tool_call_id", None)),
+                                None,
+                            )
+                            is_error = getattr(msg, "status", None) == "error"
+                            if matched is not None:
+                                matched["status"] = "error" if is_error else "done"
+                                matched["preview"] = preview
+                            artifact = getattr(msg, "artifact", None)
+                            step_sources: list[dict[str, Any]] = []
+                            if not is_error and isinstance(artifact, dict) and isinstance(artifact.get("sources"), list):
+                                for src in artifact["sources"]:
+                                    if not isinstance(src, dict) or not src.get("chunk_id"):
+                                        continue
+                                    key = (str(src.get("kb_id") or ""), str(src["chunk_id"]))
+                                    step_sources.append(src)
+                                    if key not in seen_source_keys:
+                                        seen_source_keys.add(key)
+                                        collected_sources.append(src)
+                            event_payload: dict[str, Any] = {
+                                "id": getattr(msg, "tool_call_id", None) or "",
+                                "name": getattr(msg, "name", None) or "tool",
+                                "status": "error" if is_error else "done",
+                                "preview": preview,
                             }
-                            tool_steps.append(step)
-                            await _publish_event(run_id, "tool-call", step)
-                    elif isinstance(msg, ToolMessage):
-                        preview = str(msg.content or "")[:600]
-                        matched = next(
-                            (s for s in reversed(tool_steps) if s.get("id") == getattr(msg, "tool_call_id", None)),
-                            None,
-                        )
-                        is_error = getattr(msg, "status", None) == "error"
-                        if matched is not None:
-                            matched["status"] = "error" if is_error else "done"
-                            matched["preview"] = preview
-                        artifact = getattr(msg, "artifact", None)
-                        step_sources: list[dict[str, Any]] = []
-                        if not is_error and isinstance(artifact, dict) and isinstance(artifact.get("sources"), list):
-                            for src in artifact["sources"]:
-                                if not isinstance(src, dict) or not src.get("chunk_id"):
-                                    continue
-                                key = (str(src.get("kb_id") or ""), str(src["chunk_id"]))
-                                step_sources.append(src)
-                                if key not in seen_source_keys:
-                                    seen_source_keys.add(key)
-                                    collected_sources.append(src)
-                        event_payload: dict[str, Any] = {
-                            "id": getattr(msg, "tool_call_id", None) or "",
-                            "name": getattr(msg, "name", None) or "tool",
-                            "status": "error" if is_error else "done",
-                            "preview": preview,
-                        }
-                        if step_sources:
-                            event_payload["sources"] = step_sources
-                        await _publish_event(run_id, "tool-result", event_payload)
-        else:
-            status = "completed"
+                            if step_sources:
+                                event_payload["sources"] = step_sources
+                            await _publish_event(run_id, "tool-result", event_payload)
+            else:
+                status = "completed"
 
         duration_ms = int((time.monotonic() - run_started) * 1000)
 
