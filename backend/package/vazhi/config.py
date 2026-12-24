@@ -28,8 +28,8 @@ class Settings(BaseSettings):
     minio_bucket: str = "vazhi-attachments"
     vazhi_mcp_servers: str = ""
     embed_model: str = "all-minilm"
-    embed_base_url: str = "http://ollama:11434/v1/embeddings"
-    embed_api_key: str = "ollama"
+    embed_base_url: str = "http://llama-embed:8080/v1/embeddings"
+    embed_api_key: str = "local"
     embed_dimension: int = 384
     milvus_uri: str = "http://milvus:19530"
     milvus_token: str = ""

@@ -1,5 +1,6 @@
 services:
   backend:
+    image: vazhi-app:latest
     build: ./backend
     restart: unless-stopped
     ports:
@@ -23,7 +24,12 @@ services:
         condition: service_healthy
       graph:
         condition: service_healthy
+      llama-embed:
+        condition: service_healthy
+
   postgres:
+    # Fresh installs can switch to postgres:16-alpine (-233 MB).
+    # Keep Debian postgres:16 when reusing an existing glibc volume.
     image: postgres:16
     container_name: postgres-vazhi
     restart: unless-stopped
@@ -120,35 +126,96 @@ services:
       rustfs:
         condition: service_healthy
 
-  ollama:
-    image: ollama/ollama:latest
+  # CPU-only llama.cpp server (1.25 GB vs 8.64 GB ollama/ollama:latest -> -7.39 GB)
+  llama-init:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:f023d5250214d4f28efa3edba6d095d8fe60cd8717d18f195135bf51827c4170
+    restart: "no"
+    environment:
+      EMBED_GGUF_URL: "${EMBED_GGUF_URL:-https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF/resolve/main/all-MiniLM-L6-v2-Q8_0.gguf}"
+      CHAT_GGUF_URL: "${CHAT_GGUF_URL:-https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf}"
+      LLAMA_PULL_CHAT: "${LLAMA_PULL_CHAT:-true}"
+    volumes:
+      - llama_models:/models
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        mkdir -p /models
+        if [ ! -s /models/embed.gguf ]; then
+          echo "Downloading embedding GGUF..."
+          curl -fSL --retry 3 -o /models/embed.gguf.part "$$EMBED_GGUF_URL"
+          mv /models/embed.gguf.part /models/embed.gguf
+        fi
+        if [ "$$LLAMA_PULL_CHAT" = "true" ] && [ ! -s /models/chat.gguf ]; then
+          echo "Downloading chat GGUF..."
+          curl -fSL --retry 3 -o /models/chat.gguf.part "$$CHAT_GGUF_URL"
+          mv /models/chat.gguf.part /models/chat.gguf
+        fi
+        echo "Models ready."
+
+  llama-embed:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:f023d5250214d4f28efa3edba6d095d8fe60cd8717d18f195135bf51827c4170
     restart: unless-stopped
     volumes:
-      - ollama_data:/root/.ollama
+      - llama_models:/models:ro
+    command:
+      - -m
+      - /models/embed.gguf
+      - --embeddings
+      - --pooling
+      - mean
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "512"
+      - --batch-size
+      - "512"
+      - --ubatch-size
+      - "512"
+      - --alias
+      - all-minilm
     ports:
-      - "11434:11434"
+      - "11435:8080"
+    depends_on:
+      llama-init:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "ollama list || exit 1"]
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 10s
       start_period: 20s
       timeout: 5s
       retries: 5
 
-  ollama-init:
-    image: ollama/ollama:latest
-    restart: "no"
-    environment:
-      OLLAMA_HOST: "http://ollama:11434"
-      OLLAMA_PULL_MODELS: "${OLLAMA_PULL_MODELS:-all-minilm}"
-    entrypoint: ["/bin/sh", "-c"]
+  llama-chat:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:f023d5250214d4f28efa3edba6d095d8fe60cd8717d18f195135bf51827c4170
+    restart: unless-stopped
+    volumes:
+      - llama_models:/models:ro
     command:
-      - |
-        for model in $$OLLAMA_PULL_MODELS; do
-          ollama list | awk '{print $$1}' | grep -Eq "^$${model}(:latest)?$$" || ollama pull "$$model"
-        done
+      - -m
+      - /models/chat.gguf
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --ctx-size
+      - "4096"
+      - --jinja
+      - --alias
+      - qwen2.5:1.5b
+    ports:
+      - "11434:8080"
     depends_on:
-      ollama:
-        condition: service_healthy
+      llama-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      start_period: 30s
+      timeout: 5s
+      retries: 5
 
   reranker:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8
@@ -185,7 +252,7 @@ services:
       retries: 5
 
   worker:
-    build: ./backend
+    image: vazhi-app:latest
     restart: unless-stopped
     command: arq worker_main.WorkerSettings
     environment:
@@ -207,6 +274,8 @@ services:
         condition: service_healthy
       graph:
         condition: service_healthy
+      llama-embed:
+        condition: service_healthy
 
   storage-migrator:
     build:
@@ -224,7 +293,6 @@ volumes:
   rustfs_data:
   etcd_data:
   milvus_data:
-  ollama_data:
+  llama_models:
   reranker_data:
   neo4j_data:
-    
