@@ -124,21 +124,21 @@ pytest
 
 ---
 
-## Deploy to Render (100% Online Free Stack)
+## Deploy to Render (100% Online Free Stack, No Credit Card)
 
-Vazhi ships with a [render.yaml](render.yaml) Blueprint that runs both the FastAPI server and an **embedded `arq` worker** inside one single Docker web service (`EMBEDDED_WORKER=true`, `RUN_MIGRATIONS=true`), paired with a static Vite frontend and free managed services:
+Vazhi ships with a [render.yaml](render.yaml) Blueprint that runs both the FastAPI server and an **embedded `arq` worker** inside one single Docker web service (`EMBEDDED_WORKER=true`, `RUN_MIGRATIONS=true`, `SEED_DEMO_KB=true`), paired with a static Vite frontend and free no-card services:
 
-1. Create free accounts and copy credentials into [backend/.env.cloud.example](backend/.env.cloud.example):
-   - **Postgres:** Neon Free (`POSTGRES_DSN` — `sslmode=require` is auto-normalized for `asyncpg` and `psycopg`)
+1. Create free accounts (no credit card required) and copy credentials into [backend/.env.cloud.example](backend/.env.cloud.example):
+   - **Postgres + Object Storage:** Neon Free (**1 GB** Postgres + **5 GB** S3-compatible Object Storage in one account; `sslmode=require` is auto-normalized for `asyncpg` and `psycopg`; leave `MINIO_*` blank to disable chat attachments gracefully)
    - **Redis:** Redis Cloud Free (30 MB, no command cap) or Aiven Valkey Free (1 GB)
-   - **Vector DB:** Zilliz Cloud Free (managed Milvus, 5 GB)
-   - **Graph DB:** Neo4j AuraDB Free (`neo4j+s://...`)
-   - **Object Storage:** Cloudflare R2 Free (10 GB, $0 egress; `MINIO_SECURE=true`)
+   - **Vector DB:** Zilliz Cloud Free (managed Milvus, 5 GB, 2.5M vCUs/mo)
+   - **Graph DB:** Neo4j AuraDB Free (`neo4j+s://...` — pauses after 72h without writes; set `GRAPH_ENABLED=false` or resume from the Aura console — ingestion and chat keep working gracefully if paused)
    - **Chat LLM:** Groq Free (or Gemini OpenAI-compatible API)
    - **Embeddings + Rerank:** Jina AI Free (10M tokens), or set `RERANK_PROVIDER=none`
 2. On Render, choose **New → Blueprint** and select this repo (`render.yaml` creates `vazhi-api` and `vazhi-web`).
 3. Fill in the `sync: false` secrets on `vazhi-api`, set `VITE_API_BASE_URL=https://<vazhi-api>.onrender.com/api` on `vazhi-web`, and set `CORS_ORIGINS=https://<vazhi-web>.onrender.com` on `vazhi-api`.
-4. Note: Render Free web services spin down after ~15 minutes idle (first request takes ~30–60s to wake).
+4. Built-in free-tier protections: `ragas` is lazy-loaded only when running an eval with `use_ragas=true` (keeping idle RAM lower inside Render Free's 512 MB limit), and lightweight in-process rate limits guard `/api/auth/register`, chat runs, and eval runs without using Redis commands.
+5. Note: Render Free web services spin down after ~15 minutes idle (first request takes ~15–60s to wake). Ping `/api/system/health` (not `/ready`) if keeping warm during a demo window.
 
 ---
 

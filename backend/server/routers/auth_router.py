@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from vazhi.auth.security import create_access_token, hash_password, verify_password
+from vazhi.config import settings
 from vazhi.repositories.user_repository import UserRepository
 from vazhi.storage.postgres.manager import get_postgres_manager
 from vazhi.storage.postgres.models import User
 
 from server.auth import require_user
+from server.rate_limit import enforce_rate_limit, get_client_ip
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -33,7 +35,13 @@ def _normalize_email(email: str) -> str:
 
 
 @router.post("/register")
-async def register(body: RegisterRequest):
+async def register(body: RegisterRequest, request: Request):
+    enforce_rate_limit(
+        "register",
+        get_client_ip(request),
+        limit=settings.rate_limit_register_per_hour,
+        window_seconds=3600,
+    )
     email = _normalize_email(body.email)
     manager = get_postgres_manager()
     async with manager.get_session() as db:

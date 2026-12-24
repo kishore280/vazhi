@@ -7,7 +7,7 @@ from vazhi.repositories.conversation_repository import (
     AttachmentRepository,
     MessageRepository,
 )
-from vazhi.storage.minio import upload_attachment
+from vazhi.storage.minio import ObjectStorageNotConfiguredError, upload_attachment
 from vazhi.storage.postgres.manager import get_postgres_manager
 from vazhi.storage.postgres.models import Conversation
 
@@ -34,7 +34,10 @@ async def upload_message_attachment(message_id: int, file: UploadFile, uid: str 
             raise HTTPException(status_code=413, detail=f"Attachment exceeds {MAX_ATTACHMENT_SIZE} bytes")
 
         object_key = f"{uid}/{message_id}/{uuid.uuid4().hex}_{file.filename}"
-        upload_attachment(object_key, data, content_type=file.content_type)
+        try:
+            upload_attachment(object_key, data, content_type=file.content_type)
+        except ObjectStorageNotConfiguredError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
         attachment = await AttachmentRepository(db).create(
             message_id=message_id,

@@ -106,8 +106,12 @@ export default function AppLayout() {
         <div className="status-popover-models">
           <div><span>Chat</span><code>{systemInfo.chat_model}</code></div>
           <div><span>Embed</span><code>{systemInfo.embed_model}</code></div>
-          {systemInfo.rerank_model ? (
-            <div><span>Rerank</span><code>{systemInfo.rerank_model}</code></div>
+          <div><span>Rerank</span><code>{systemInfo.rerank_model || 'disabled'}</code></div>
+          {typeof systemInfo.graph_enabled === 'boolean' ? (
+            <div><span>Graph</span><code>{systemInfo.graph_enabled ? 'enabled' : 'disabled'}</code></div>
+          ) : null}
+          {typeof systemInfo.storage_configured === 'boolean' ? (
+            <div><span>Storage</span><code>{systemInfo.storage_configured ? 'configured' : 'disabled'}</code></div>
           ) : null}
         </div>
       ) : null}

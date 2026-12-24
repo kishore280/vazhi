@@ -1,5 +1,4 @@
 from vazhi.knowledge.eval.metrics import calculate_retrieval_metrics, judge_correctness
-from vazhi.knowledge.eval.ragas_eval import score_with_ragas
 from vazhi.models.chat import get_chat_model
 from vazhi.services.knowledge_service import query_knowledge_base
 
@@ -45,6 +44,9 @@ async def evaluate_question(
     }
 
     if use_ragas:
+        # Lazy-import ragas so API startup avoids loading pyarrow/pandas/datasets until needed.
+        from vazhi.knowledge.eval.ragas_eval import score_with_ragas
+
         retrieved_contexts = [str(c.get("content", "")) for c in retrieved_chunks[:5] if c.get("content")]
         ragas_scores = await score_with_ragas(
             question=query,

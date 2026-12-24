@@ -24,12 +24,22 @@ services:
         value: "true"
       - key: ARQ_POLL_DELAY
         value: "2.0"
+      - key: SEED_DEMO_KB
+        value: "true"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_REGISTER_PER_HOUR
+        value: "10"
+      - key: RATE_LIMIT_CHAT_PER_MIN
+        value: "15"
+      - key: RATE_LIMIT_EVAL_PER_MIN
+        value: "3"
       - key: LANGFUSE_ENABLED
         value: "false"
       # Replace with your deployed static site URL (comma-separated for multiple)
       - key: CORS_ORIGINS
         sync: false
-      # Neon / Supabase Postgres DSN (sslmode=require is auto-normalized for asyncpg & psycopg)
+      # Neon Free Postgres (1 GB/project, no card; sslmode=require is auto-normalized)
       - key: POSTGRES_DSN
         sync: false
       # Redis Cloud Free (rediss://...) or Aiven Valkey Free
@@ -60,19 +70,23 @@ services:
         sync: false
       - key: RERANK_MODEL
         value: jina-reranker-v2-base-multilingual
-      # Zilliz Cloud Free (managed Milvus)
+      # Zilliz Cloud Free (managed Milvus, 5 GB, no card)
       - key: MILVUS_URI
         sync: false
       - key: MILVUS_TOKEN
         sync: false
-      # Neo4j AuraDB Free (neo4j+s://...)
+      # Neo4j AuraDB Free (neo4j+s://..., no card; pauses after 72h without writes)
+      # Set GRAPH_ENABLED=false to run vector-only hybrid RAG cleanly without Neo4j.
+      - key: GRAPH_ENABLED
+        value: "true"
       - key: NEO4J_URI
         sync: false
       - key: NEO4J_USERNAME
         value: neo4j
       - key: NEO4J_PASSWORD
         sync: false
-      # Cloudflare R2 (10 GB free, $0 egress; https auto-enabled for r2.cloudflarestorage.com)
+      # Neon Object Storage (5 GB free S3-compatible, no card; same Neon account as Postgres)
+      # Only needed for chat attachments; leave endpoint/keys blank to disable gracefully.
       - key: MINIO_ENDPOINT
         sync: false
       - key: MINIO_ACCESS_KEY
@@ -81,6 +95,8 @@ services:
         sync: false
       - key: MINIO_BUCKET
         value: vazhi-attachments
+      - key: MINIO_REGION
+        value: us-east-2
       - key: MINIO_SECURE
         value: "true"
 

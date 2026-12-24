@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import uuid
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from vazhi.config import settings
 from vazhi.repositories.agent_run_repository import AgentRunRepository
 from vazhi.services import agent_queue_service
 from vazhi.storage.postgres.manager import get_postgres_manager
@@ -13,6 +14,7 @@ from vazhi.storage.postgres.models import AGENT_RUN_TERMINAL_STATUSES
 from vazhi.storage.redis import get_async_redis, run_event_stream_key
 
 from server.auth import require_uid
+from server.rate_limit import enforce_rate_limit, get_client_ip
 from server.sse_utils import (
     SSE_HEARTBEAT_SECONDS,
     SSE_MAX_CONNECTION_MINUTES,
@@ -32,7 +34,13 @@ class CreateRunRequest(BaseModel):
     tool_approval_mode: str | None = None
 
 @router.post("/runs")
-async def create_run(request: CreateRunRequest, uid:str = Depends(require_uid)):
+async def create_run(request: CreateRunRequest, http_request: Request, uid:str = Depends(require_uid)):
+    enforce_rate_limit(
+        "chat",
+        f"{uid}:{get_client_ip(http_request)}",
+        limit=settings.rate_limit_chat_per_min,
+        window_seconds=60,
+    )
     request_id = uuid.uuid4().hex
     manager = get_postgres_manager()
     async with manager.get_session() as db:

@@ -9,6 +9,7 @@ from vazhi.models.rerank import get_reranker
 from vazhi.repositories.knowledge_base_repository import KnowledgeBaseRepository
 from vazhi.repositories.knowledge_document_repository import KnowledgeDocumentRepository
 from vazhi.services.run_dispatch import enqueue_graph_indexing
+from vazhi.storage.neo4j.manager import is_graph_configured
 from vazhi.storage.postgres.manager import get_postgres_manager
 from vazhi.storage.postgres.models import EvaluationRun, KnowledgeBase
 
@@ -81,7 +82,7 @@ async def ingest_document(
     records = await milvus_store.add_document(
         kb_id, doc_id, content, filename=filename, preset_id=preset_id, parser_config=parser_config
     )
-    if records:
+    if records and is_graph_configured():
         await enqueue_graph_indexing(kb_id, records)
     manager = get_postgres_manager()
     async with manager.get_session() as db:
@@ -185,7 +186,7 @@ async def update_document(
             parser_config=parser_config,
         )
         chunk_count = len(records)
-        if records:
+        if records and is_graph_configured():
             await enqueue_graph_indexing(kb_id, records)
     else:
         existing_chunks = await milvus_store.list_document_chunks(kb_id, doc_id)

@@ -67,7 +67,30 @@ class Neo4jConnectionManager:
             self.status = "closed"
 
 
+class GraphUnavailableError(RuntimeError):
+    """Raised when Neo4j is disabled or temporarily unavailable (for example, paused)."""
+
+
+def is_graph_configured() -> bool:
+    from vazhi.config import settings
+
+    return bool(settings.graph_enabled and (settings.neo4j_uri or "").strip())
+
+
+def is_neo4j_unavailable(exc: Exception) -> bool:
+    if isinstance(exc, (GraphUnavailableError, OSError)):
+        return True
+    try:
+        from neo4j.exceptions import AuthError, ServiceUnavailable, SessionExpired
+
+        return isinstance(exc, (ServiceUnavailable, SessionExpired, AuthError))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def get_shared_neo4j_connection() -> Neo4jConnectionManager:
+    if not is_graph_configured():
+        raise GraphUnavailableError("Knowledge graph is disabled (GRAPH_ENABLED=false or NEO4J_URI unset).")
     global _shared_neo4j_connection
     if _shared_neo4j_connection is None or not _shared_neo4j_connection.driver:
         with _shared_neo4j_connection_lock:
@@ -77,6 +100,8 @@ def get_shared_neo4j_connection() -> Neo4jConnectionManager:
 
 
 def close_shared_neo4j_connection() -> None:
+    global _shared_neo4j_connection
     with _shared_neo4j_connection_lock:
         if _shared_neo4j_connection is not None:
             _shared_neo4j_connection.close()
+            _shared_neo4j_connection = None

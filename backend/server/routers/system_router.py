@@ -47,6 +47,8 @@ async def ready(response: Response):
 @router.get("/info")
 async def info():
     from vazhi.config import settings
+    from vazhi.storage.minio import is_storage_configured
+    from vazhi.storage.neo4j.manager import is_graph_configured
 
     base = (settings.chat_base_url or "").lower()
     if (
@@ -71,4 +73,6 @@ async def info():
         "embed_model": settings.embed_model,
         "embed_dimension": settings.embed_dimension,
         "rerank_model": settings.rerank_model if rerank_enabled else None,
+        "graph_enabled": is_graph_configured(),
+        "storage_configured": is_storage_configured(),
     }
