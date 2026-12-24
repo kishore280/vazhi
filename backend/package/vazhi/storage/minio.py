@@ -15,11 +15,21 @@ def get_minio_client() -> Minio:
     if _client is None:
         from vazhi.config import settings
 
+        endpoint = settings.minio_endpoint.strip()
+        secure = settings.minio_secure
+        if endpoint.startswith("https://"):
+            endpoint = endpoint.removeprefix("https://")
+            secure = True
+        elif endpoint.startswith("http://"):
+            endpoint = endpoint.removeprefix("http://")
+        elif "r2.cloudflarestorage.com" in endpoint.lower():
+            secure = True
+
         _client = Minio(
-            settings.minio_endpoint,
+            endpoint.rstrip("/"),
             access_key=settings.minio_access_key,
             secret_key=settings.minio_secret_key,
-            secure=False,
+            secure=secure,
         )
         if not _client.bucket_exists(settings.minio_bucket):
             _client.make_bucket(settings.minio_bucket)

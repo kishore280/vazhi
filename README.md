@@ -124,6 +124,24 @@ pytest
 
 ---
 
+## Deploy to Render (100% Online Free Stack)
+
+Vazhi ships with a [render.yaml](render.yaml) Blueprint that runs both the FastAPI server and an **embedded `arq` worker** inside one single Docker web service (`EMBEDDED_WORKER=true`, `RUN_MIGRATIONS=true`), paired with a static Vite frontend and free managed services:
+
+1. Create free accounts and copy credentials into [backend/.env.cloud.example](backend/.env.cloud.example):
+   - **Postgres:** Neon Free (`POSTGRES_DSN` — `sslmode=require` is auto-normalized for `asyncpg` and `psycopg`)
+   - **Redis:** Redis Cloud Free (30 MB, no command cap) or Aiven Valkey Free (1 GB)
+   - **Vector DB:** Zilliz Cloud Free (managed Milvus, 5 GB)
+   - **Graph DB:** Neo4j AuraDB Free (`neo4j+s://...`)
+   - **Object Storage:** Cloudflare R2 Free (10 GB, $0 egress; `MINIO_SECURE=true`)
+   - **Chat LLM:** Groq Free (or Gemini OpenAI-compatible API)
+   - **Embeddings + Rerank:** Jina AI Free (10M tokens), or set `RERANK_PROVIDER=none`
+2. On Render, choose **New → Blueprint** and select this repo (`render.yaml` creates `vazhi-api` and `vazhi-web`).
+3. Fill in the `sync: false` secrets on `vazhi-api`, set `VITE_API_BASE_URL=https://<vazhi-api>.onrender.com/api` on `vazhi-web`, and set `CORS_ORIGINS=https://<vazhi-web>.onrender.com` on `vazhi-api`.
+4. Note: Render Free web services spin down after ~15 minutes idle (first request takes ~30–60s to wake).
+
+---
+
 ## Chunking Presets
 
 | Preset | Strategy | Best For |

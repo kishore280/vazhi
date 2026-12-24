@@ -1,0 +1,101 @@
+services:
+  - type: web
+    name: vazhi-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: Dockerfile
+    healthCheckPath: /api/system/health
+    autoDeploy: true
+    envVars:
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: JWT_EXPIRE_MINUTES
+        value: "10080"
+      - key: DEMO_USER_EMAIL
+        value: demo@vazhi.ai
+      - key: DEMO_USER_PASSWORD
+        value: vazhi-demo-1234
+      - key: DEMO_USER_UID
+        value: dev-user
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: EMBEDDED_WORKER
+        value: "true"
+      - key: ARQ_POLL_DELAY
+        value: "2.0"
+      - key: LANGFUSE_ENABLED
+        value: "false"
+      # Replace with your deployed static site URL (comma-separated for multiple)
+      - key: CORS_ORIGINS
+        sync: false
+      # Neon / Supabase Postgres DSN (sslmode=require is auto-normalized for asyncpg & psycopg)
+      - key: POSTGRES_DSN
+        sync: false
+      # Redis Cloud Free (rediss://...) or Aiven Valkey Free
+      - key: REDIS_URL
+        sync: false
+      # Groq Free (or Gemini OpenAI-compatible endpoint)
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: CHAT_BASE_URL
+        value: https://api.groq.com/openai/v1
+      # Jina AI Embeddings (10M free tokens) — keep EMBED_DIMENSION matching your model
+      - key: EMBED_MODEL
+        value: jina-embeddings-v3
+      - key: EMBED_BASE_URL
+        value: https://api.jina.ai/v1/embeddings
+      - key: EMBED_API_KEY
+        sync: false
+      - key: EMBED_DIMENSION
+        value: "1024"
+      # Reranker: Jina / Voyage / Cohere hosted API, or set RERANK_PROVIDER=none to disable
+      - key: RERANK_PROVIDER
+        value: jina
+      - key: RERANK_BASE_URL
+        value: https://api.jina.ai/v1/rerank
+      - key: RERANK_API_KEY
+        sync: false
+      - key: RERANK_MODEL
+        value: jina-reranker-v2-base-multilingual
+      # Zilliz Cloud Free (managed Milvus)
+      - key: MILVUS_URI
+        sync: false
+      - key: MILVUS_TOKEN
+        sync: false
+      # Neo4j AuraDB Free (neo4j+s://...)
+      - key: NEO4J_URI
+        sync: false
+      - key: NEO4J_USERNAME
+        value: neo4j
+      - key: NEO4J_PASSWORD
+        sync: false
+      # Cloudflare R2 (10 GB free, $0 egress; https auto-enabled for r2.cloudflarestorage.com)
+      - key: MINIO_ENDPOINT
+        sync: false
+      - key: MINIO_ACCESS_KEY
+        sync: false
+      - key: MINIO_SECRET_KEY
+        sync: false
+      - key: MINIO_BUCKET
+        value: vazhi-attachments
+      - key: MINIO_SECURE
+        value: "true"
+
+  - type: web
+    name: vazhi-web
+    runtime: static
+    rootDir: web
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeploy: true
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      # Set to https://<your-vazhi-api>.onrender.com/api
+      - key: VITE_API_BASE_URL
+        sync: false

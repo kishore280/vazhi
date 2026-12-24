@@ -228,14 +228,15 @@ async def query_knowledge_base(
         r["vector_score"] = float(r.get("score", 0.0))
 
     if rerank:
-        try:
-            reranker = get_reranker()
-            scores = await reranker.acompute_score([query_text, [r["content"] for r in results]])
-            for r, rerank_score in zip(results, scores, strict=True):
-                r["rerank_score"] = float(rerank_score)
-                r["score"] = float(rerank_score)
-            results.sort(key=lambda r: r["rerank_score"], reverse=True)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(f"Reranker unavailable, falling back to {mode} scores: {exc}")
+        reranker = get_reranker()
+        if reranker is not None:
+            try:
+                scores = await reranker.acompute_score([query_text, [r["content"] for r in results]])
+                for r, rerank_score in zip(results, scores, strict=True):
+                    r["rerank_score"] = float(rerank_score)
+                    r["score"] = float(rerank_score)
+                results.sort(key=lambda r: r["rerank_score"], reverse=True)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"Reranker unavailable, falling back to {mode} scores: {exc}")
 
     return results

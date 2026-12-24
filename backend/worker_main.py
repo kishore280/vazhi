@@ -36,3 +36,4 @@ class WorkerSettings:
     ]
     redis_settings = get_arq_redis_settings()
     max_tries = settings.run_max_retries
+    poll_delay = settings.arq_poll_delay
