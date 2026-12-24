@@ -28,9 +28,7 @@ services:
         condition: service_healthy
 
   postgres:
-    # Fresh installs can switch to postgres:16-alpine (-233 MB).
-    # Keep Debian postgres:16 when reusing an existing glibc volume.
-    image: postgres:16
+    image: postgres:16-alpine
     container_name: postgres-vazhi
     restart: unless-stopped
     volumes:
