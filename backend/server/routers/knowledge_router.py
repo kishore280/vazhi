@@ -1,12 +1,14 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 
+from vazhi.config import settings
 from vazhi.knowledge.parsers.pdf import extract_text_from_pdf
 from vazhi.services import eval_run_service, knowledge_service
 
 from server.auth import require_uid
+from server.rate_limit import enforce_rate_limit, get_client_ip
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
@@ -216,7 +218,18 @@ async def query_knowledge_base(kb_id: str, body: QueryKnowledgeBaseRequest, uid:
 
 
 @router.post("/databases/{kb_id}/eval")
-async def run_evaluation(kb_id: str, body: RunEvaluationRequest, uid: str = Depends(require_uid)):
+async def run_evaluation(
+    kb_id: str,
+    body: RunEvaluationRequest,
+    request: Request,
+    uid: str = Depends(require_uid),
+):
+    enforce_rate_limit(
+        "eval",
+        f"{uid}:{get_client_ip(request)}",
+        limit=settings.rate_limit_eval_per_min,
+        window_seconds=60,
+    )
     try:
         return await eval_run_service.run_evaluation(
             uid=uid,

@@ -52,6 +52,14 @@ async def lifespan(app: FastAPI):
         worker_task = asyncio.create_task(worker.async_run(), name="embedded-arq-worker")
         logger.info("Embedded ARQ worker started")
 
+    if settings.seed_demo_kb:
+        try:
+            from vazhi.services.demo_seed import seed_demo_knowledge_base
+
+            await seed_demo_knowledge_base()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Demo KB seed skipped due to startup error: {exc}")
+
     logger.info("Schema verified, API ready")
     try:
         yield

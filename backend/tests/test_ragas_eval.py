@@ -103,7 +103,7 @@ async def test_evaluate_question_respects_use_ragas_toggle():
         patch.object(evaluator, "query_knowledge_base", AsyncMock(return_value=chunks)),
         patch.object(evaluator, "_generate_answer", AsyncMock(return_value="Paris.")),
         patch.object(evaluator, "judge_correctness", AsyncMock(return_value={"score": 1.0, "reasoning": "ok"})),
-        patch.object(evaluator, "score_with_ragas", ragas_mock),
+        patch("vazhi.knowledge.eval.ragas_eval.score_with_ragas", ragas_mock),
     ):
         with_ragas = await evaluator.evaluate_question(
             uid="u1",

@@ -1,10 +1,18 @@
 import asyncio
+import logging
 
 import networkx as nx
 
 from vazhi.knowledge.graphs import entity_store
 from vazhi.knowledge.graphs.graph_utils import db_label_for
-from vazhi.storage.neo4j.manager import get_shared_neo4j_connection, neo4j_read
+from vazhi.storage.neo4j.manager import (
+    get_shared_neo4j_connection,
+    is_graph_configured,
+    is_neo4j_unavailable,
+    neo4j_read,
+)
+
+logger = logging.getLogger(__name__)
 
 CYPHER_FETCH_SUBGRAPH = """
 MATCH (n:VazhiKB:`{db_label}` {{kb_id: $kb_id}})
@@ -44,11 +52,19 @@ def _fetch_subgraph(kb_id: str) -> nx.Graph:
 
 
 def _rank_chunks_by_ppr(kb_id: str, query_text: str, top_k: int) -> list[tuple[str, float]]:
+    if not is_graph_configured():
+        return []
     seed_weights = _find_seed_entities(kb_id, query_text)
     if not seed_weights:
         return []
 
-    graph = _fetch_subgraph(kb_id)
+    try:
+        graph = _fetch_subgraph(kb_id)
+    except Exception as exc:  # noqa: BLE001
+        if is_neo4j_unavailable(exc):
+            logger.warning(f"Neo4j unavailable during PPR query for kb={kb_id}: {exc}")
+            return []
+        raise
     if graph.number_of_nodes() == 0:
         return []
 

@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 from vazhi.knowledge.graphs import entity_store
 from vazhi.knowledge.graphs.extractors.llm import extract_triples
@@ -11,7 +12,9 @@ from vazhi.knowledge.graphs.graph_utils import (
     db_label_for,
     normalize_entity_name,
 )
-from vazhi.storage.neo4j.manager import get_shared_neo4j_connection
+from vazhi.storage.neo4j.manager import get_shared_neo4j_connection, is_graph_configured, is_neo4j_unavailable
+
+logger = logging.getLogger(__name__)
 
 
 def _write_chunk_and_triples(
@@ -85,8 +88,16 @@ def _write_chunk_and_triples(
 
 
 async def index_chunk_into_graph(kb_id: str, chunk_id: str, file_id: str, chunk_index: int, content: str) -> int:
+    if not is_graph_configured():
+        return 0
+    try:
+        conn = get_shared_neo4j_connection()
+    except Exception as exc:  # noqa: BLE001
+        if is_neo4j_unavailable(exc):
+            logger.warning(f"Skipping graph indexing for chunk={chunk_id} (Neo4j unavailable): {exc}")
+            return 0
+        raise
     relations = await extract_triples(content)
-    conn = get_shared_neo4j_connection()
     written_entities = await asyncio.to_thread(
         _write_chunk_and_triples, conn.driver, kb_id, chunk_id, file_id, chunk_index, content, relations
     )
@@ -138,8 +149,16 @@ async def _write_worker(kb_id: str, write_queue: asyncio.Queue, result: dict) ->
 async def index_document_into_graph(
     ctx: dict, kb_id: str, records: list[dict], concurrency: int = GRAPH_EXTRACTION_CONCURRENCY
 ) -> int:
-    if not records:
+    if not records or not is_graph_configured():
         return 0
+    try:
+        # Verify Neo4j is reachable before spending LLM tokens on triple extraction.
+        get_shared_neo4j_connection()
+    except Exception as exc:  # noqa: BLE001
+        if is_neo4j_unavailable(exc):
+            logger.warning(f"Skipping graph indexing for kb={kb_id} (Neo4j unavailable): {exc}")
+            return 0
+        raise
 
     extraction_queue: asyncio.Queue = asyncio.Queue()
     write_queue: asyncio.Queue = asyncio.Queue()
@@ -220,8 +239,16 @@ def _delete_file_graph_sync(driver, kb_id: str, file_id: str) -> list[str]:
 
 async def delete_file_graph(kb_id: str, file_id: str) -> list[str]:
     """Clean Neo4j first, then remove orphaned Milvus entity embeddings."""
-    conn = get_shared_neo4j_connection()
-    orphan_ids = await asyncio.to_thread(_delete_file_graph_sync, conn.driver, kb_id, file_id)
+    if not is_graph_configured():
+        return []
+    try:
+        conn = get_shared_neo4j_connection()
+        orphan_ids = await asyncio.to_thread(_delete_file_graph_sync, conn.driver, kb_id, file_id)
+    except Exception as exc:  # noqa: BLE001
+        if is_neo4j_unavailable(exc):
+            logger.warning(f"Skipping graph cleanup for file={file_id} (Neo4j unavailable): {exc}")
+            return []
+        raise
     if orphan_ids:
         await asyncio.to_thread(entity_store.delete_entities_by_ids, kb_id, orphan_ids)
     return orphan_ids
@@ -238,6 +265,13 @@ def _delete_kb_graph_sync(driver, kb_id: str) -> None:
 
 async def delete_kb_graph(kb_id: str) -> None:
     """Wipe Neo4j subgraph and drop KB entity vectors."""
-    conn = get_shared_neo4j_connection()
-    await asyncio.to_thread(_delete_kb_graph_sync, conn.driver, kb_id)
+    if is_graph_configured():
+        try:
+            conn = get_shared_neo4j_connection()
+            await asyncio.to_thread(_delete_kb_graph_sync, conn.driver, kb_id)
+        except Exception as exc:  # noqa: BLE001
+            if is_neo4j_unavailable(exc):
+                logger.warning(f"Skipping Neo4j subgraph deletion for kb={kb_id} (Neo4j unavailable): {exc}")
+            else:
+                raise
     await asyncio.to_thread(entity_store.delete_kb_entities, kb_id)

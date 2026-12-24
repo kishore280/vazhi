@@ -316,7 +316,13 @@ export default function GraphPanel({ kbId }: { kbId: string }) {
 
         {!loading && empty ? (
           <div className="graph-overlay">
-            <Empty description={error || 'No entities found. Ingest documents to build the graph.'} />
+            <Empty description={error || 'No entities found. Ingest documents to build the graph.'}>
+              {error ? (
+                <Button icon={<ReloadOutlined />} onClick={loadGraph}>
+                  Retry
+                </Button>
+              ) : null}
+            </Empty>
           </div>
         ) : null}
 

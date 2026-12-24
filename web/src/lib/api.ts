@@ -117,6 +117,8 @@ export interface SystemInfo {
   embed_model: string;
   embed_dimension: number;
   rerank_model: string | null;
+  graph_enabled?: boolean;
+  storage_configured?: boolean;
 }
 
 export interface AuthUser {
@@ -160,6 +162,10 @@ const createClient = (): AxiosInstance => {
     (err) => {
       if (err?.response?.status === 401 && authToken && !String(err?.config?.url || '').startsWith('/auth/')) {
         onUnauthorizedHandler?.();
+      }
+      const detail = err?.response?.data?.detail;
+      if (typeof detail === 'string' && detail.trim()) {
+        err.message = detail;
       }
       return Promise.reject(err);
     }
