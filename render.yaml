@@ -61,6 +61,8 @@ services:
         sync: false
       - key: EMBED_DIMENSION
         value: "1024"
+      - key: EMBED_MAX_TOKENS
+        value: "8192"
       # Reranker: Jina / Voyage / Cohere hosted API, or set RERANK_PROVIDER=none to disable
       - key: RERANK_PROVIDER
         value: jina

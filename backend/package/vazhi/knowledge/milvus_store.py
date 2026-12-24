@@ -1,4 +1,6 @@
 import asyncio
+import logging
+import re
 import weakref
 
 from pymilvus import (
@@ -15,7 +17,9 @@ from pymilvus import (
 )
 
 from vazhi.knowledge.chunking.ragflow_like.dispatcher import chunk_markdown
-from vazhi.models.embed import get_embedding_model
+from vazhi.models.embed import EmbeddingError, get_embedding_model
+
+logger = logging.getLogger(__name__)
 
 _CONNECTION_ALIAS = "default"
 _COLLECTION_NAME = "vazhi_kb"
@@ -180,6 +184,123 @@ async def delete_kb_chunks(kb_id: str) -> None:
     await asyncio.to_thread(_delete_by_expr, f'kb_id == "{_escape_expr(kb_id)}"')
 
 
+_CHARS_PER_EMBED_TOKEN = 3
+_MIN_SPLIT_CHARS = 16
+
+
+def _max_chars_for_embedding(embed_model) -> int:
+    max_tokens = int(getattr(embed_model, "max_tokens", 256) or 256)
+    return max(128, max_tokens * _CHARS_PER_EMBED_TOKEN)
+
+
+def _split_in_half(text: str) -> tuple[str, str]:
+    mid = len(text) // 2
+    window_start = max(1, mid - len(text) // 6)
+    window_end = min(len(text) - 1, mid + len(text) // 6)
+    window = text[window_start:window_end]
+
+    for sep in ("\n\n", "\n", ". ", " "):
+        pos = window.rfind(sep)
+        if pos != -1:
+            split_at = window_start + pos + len(sep)
+            left = text[:split_at].strip()
+            right = text[split_at:].strip()
+            if left and right:
+                return left, right
+
+    return text[:mid].strip(), text[mid:].strip()
+
+
+def _split_text_to_fit(text: str, max_chars: int) -> list[str]:
+    """Recursively split oversized text on natural boundaries without dropping content."""
+    cleaned = text.strip()
+    if not cleaned:
+        return []
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+
+    for pattern in (r"\n\s*\n+", r"\n+", r"(?<=[.!?])\s+", r"\s+"):
+        parts = [p.strip() for p in re.split(pattern, cleaned) if p.strip()]
+        if len(parts) <= 1:
+            continue
+        sep = "\n\n" if pattern == r"\n\s*\n+" else ("\n" if pattern == r"\n+" else " ")
+        chunks: list[str] = []
+        current = ""
+        for part in parts:
+            if len(part) > max_chars:
+                if current:
+                    chunks.append(current)
+                    current = ""
+                chunks.extend(_split_text_to_fit(part, max_chars))
+                continue
+            candidate = f"{current}{sep}{part}" if current else part
+            if len(candidate) <= max_chars:
+                current = candidate
+            else:
+                if current:
+                    chunks.append(current)
+                current = part
+        if current:
+            chunks.append(current)
+        if chunks:
+            return chunks
+
+    return [cleaned[i : i + max_chars].strip() for i in range(0, len(cleaned), max_chars) if cleaned[i : i + max_chars].strip()]
+
+
+def _expand_records_for_embedding(records: list[dict], doc_id: str, max_chars: int) -> list[dict]:
+    expanded: list[dict] = []
+    for record in records:
+        pieces = _split_text_to_fit(str(record.get("content") or ""), max_chars)
+        if len(pieces) <= 1:
+            if pieces:
+                expanded.append({**record, "content": pieces[0]})
+            continue
+        for piece in pieces:
+            expanded.append({**record, "content": piece})
+    return _reindex_records(expanded, doc_id)
+
+
+def _reindex_records(records: list[dict], doc_id: str) -> list[dict]:
+    out: list[dict] = []
+    for idx, record in enumerate(records):
+        cid = f"{doc_id}_chunk_{idx}"
+        out.append({**record, "id": cid, "chunk_id": cid, "chunk_index": idx})
+    return out
+
+
+def _encode_records_adaptive(embed_model, records: list[dict]) -> tuple[list[dict], list[list[float]]]:
+    """Encode records and adaptively split any chunk rejected as too large by the embedder."""
+    if not records:
+        return [], []
+    contents = [r["content"] for r in records]
+    try:
+        vectors = embed_model.encode(contents)
+        return records, vectors
+    except EmbeddingError as exc:
+        if not exc.is_input_too_large:
+            raise
+        if len(records) > 1:
+            mid = len(records) // 2
+            left_recs, left_vecs = _encode_records_adaptive(embed_model, records[:mid])
+            right_recs, right_vecs = _encode_records_adaptive(embed_model, records[mid:])
+            return left_recs + right_recs, left_vecs + right_vecs
+
+        single = records[0]
+        text = str(single.get("content") or "")
+        if len(text.strip()) <= _MIN_SPLIT_CHARS:
+            raise
+        left_text, right_text = _split_in_half(text)
+        if not left_text or not right_text:
+            raise
+        logger.info(
+            f"Splitting oversized chunk ({len(text)} chars) after embedding limit error: {exc}"
+        )
+        left_recs, left_vecs = _encode_records_adaptive(embed_model, [{**single, "content": left_text}])
+        right_recs, right_vecs = _encode_records_adaptive(embed_model, [{**single, "content": right_text}])
+        return left_recs + right_recs, left_vecs + right_vecs
+
+
 async def add_document(
     kb_id: str,
     doc_id: str,
@@ -198,10 +319,14 @@ async def add_document(
         return []
 
     embed_model = get_embedding_model()
+    max_chars = _max_chars_for_embedding(embed_model)
+    records = _expand_records_for_embedding(records, doc_id, max_chars)
+    records, vectors = await asyncio.to_thread(_encode_records_adaptive, embed_model, records)
+    records = _reindex_records(records, doc_id)
+
     ids = [r["id"] for r in records]
     kb_ids = [kb_id for _ in records]
     contents = [r["content"] for r in records]
-    vectors = await asyncio.to_thread(embed_model.encode, contents)
 
     collection = await asyncio.to_thread(get_or_create_collection)
     await asyncio.to_thread(collection.insert, [ids, kb_ids, contents, vectors])
