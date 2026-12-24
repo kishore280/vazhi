@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     minio_access_key: str = "vazhi"
     minio_secret_key: str = "vazhi_dev_password"
     minio_bucket: str = "vazhi-attachments"
+    minio_secure: bool = False
+    cors_origins: str = "http://localhost:5173"
+    run_migrations: bool = False
+    embedded_worker: bool = False
+    arq_poll_delay: float = 0.5
     vazhi_mcp_servers: str = ""
     embed_model: str = "all-minilm"
     embed_base_url: str = "http://llama-embed:8080/v1/embeddings"
@@ -34,6 +39,9 @@ class Settings(BaseSettings):
     milvus_uri: str = "http://milvus:19530"
     milvus_token: str = ""
     rerank_base_url: str = "http://reranker:80/rerank"
+    rerank_provider: str = "auto"
+    rerank_api_key: str = ""
+    rerank_model: str = "BAAI/bge-reranker-base"
     neo4j_uri: str = "bolt://graph:7687"
     neo4j_username: str = "neo4j"
     neo4j_password: str = "vazhi_dev_password"

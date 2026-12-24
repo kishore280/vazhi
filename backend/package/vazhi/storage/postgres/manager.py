@@ -4,6 +4,8 @@ import logging
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -21,11 +23,43 @@ BUSINESS_SCHEMA_VERSION = 13
 LANGGRAPH_CHECKPOINT_SETUP_LOCK_KEY = 94721802
 
 
+def normalize_asyncpg_dsn(dsn: str) -> str:
+    """Normalize Postgres DSNs (Neon, Supabase, Render) for SQLAlchemy + asyncpg."""
+    parts = urlsplit(dsn)
+    scheme = parts.scheme
+    if scheme in ("postgres", "postgresql", "postgresql+psycopg"):
+        scheme = "postgresql+asyncpg"
+    query = []
+    for key, val in parse_qsl(parts.query, keep_blank_values=True):
+        if key == "sslmode":
+            query.append(("ssl", val))
+        elif key == "channel_binding":
+            continue
+        else:
+            query.append((key, val))
+    return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
+def normalize_psycopg_dsn(dsn: str) -> str:
+    """Normalize Postgres DSNs for LangGraph's psycopg connection pool."""
+    parts = urlsplit(dsn)
+    scheme = parts.scheme
+    if scheme in ("postgres", "postgresql+asyncpg", "postgresql+psycopg"):
+        scheme = "postgresql"
+    query = []
+    for key, val in parse_qsl(parts.query, keep_blank_values=True):
+        if key == "ssl":
+            query.append(("sslmode", val))
+        else:
+            query.append((key, val))
+    return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+
 class PostgresManager:
     def __init__(self, dsn: str):
         self.dsn = dsn
         self.async_engine = create_async_engine(
-            dsn,
+            normalize_asyncpg_dsn(dsn),
             pool_pre_ping=True,  # before using test pananum
             pool_recycle=1800,  # close and replace pananum if more than 30mins connection
         )
@@ -160,7 +194,7 @@ class PostgresManager:
         if self.langgraph_pool is None:
             from psycopg_pool import AsyncConnectionPool
 
-            langgraph_dsn = self.dsn.replace("+asyncpg", "").replace("+psycopg", "")
+            langgraph_dsn = normalize_psycopg_dsn(self.dsn)
             self.langgraph_pool = AsyncConnectionPool(
                 conninfo=langgraph_dsn,
                 max_size=10,

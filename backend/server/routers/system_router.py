@@ -62,10 +62,13 @@ async def info():
     else:
         chat_provider = "custom"
 
+    rerank_enabled = bool((settings.rerank_base_url or "").strip()) and (
+        (settings.rerank_provider or "auto").strip().lower() != "none"
+    )
     return {
         "chat_model": settings.groq_model,
         "chat_provider": chat_provider,
         "embed_model": settings.embed_model,
         "embed_dimension": settings.embed_dimension,
-        "rerank_model": "BAAI/bge-reranker-base" if settings.rerank_base_url else None,
+        "rerank_model": settings.rerank_model if rerank_enabled else None,
     }
