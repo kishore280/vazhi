@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     neo4j_uri: str = "bolt://graph:7687"
     neo4j_username: str = "neo4j"
     neo4j_password: str = "vazhi_dev_password"
+    ragas_subprocess_isolation: bool = True
+    ragas_subprocess_timeout_seconds: float = 120.0
 
 
 settings = Settings()

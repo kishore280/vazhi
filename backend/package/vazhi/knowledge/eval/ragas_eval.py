@@ -134,3 +134,25 @@ async def score_with_ragas(
         ),
     }
     return scores
+
+
+async def _cli_main() -> None:
+    import json
+    import sys
+
+    logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
+    payload = json.load(sys.stdin)
+    scores = await score_with_ragas(
+        question=payload["question"],
+        answer=payload["answer"],
+        contexts=payload["contexts"],
+        reference=payload["reference"],
+    )
+    json.dump(scores, sys.stdout)
+    sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    import asyncio
+
+    asyncio.run(_cli_main())
