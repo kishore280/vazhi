@@ -95,7 +95,21 @@ async def _cancel_active_children(run_id: str) -> None:
         await _cancel_active_children(child_id)  # cascade through the whole execution tree
 
 
-async def _heartbeat_loop(run_id: str, owner_token: str, ttl_seconds: int, stop: asyncio.Event) -> None:
+async def _flush_langfuse_best_effort(*, timeout: float = 2.0) -> None:
+    """Bound optional tracing flush so slow/unreachable observability never delays run settlement."""
+    try:
+        await asyncio.wait_for(asyncio.to_thread(flush_langfuse), timeout=timeout)
+    except TimeoutError:
+        logger.warning("Timed out flushing Langfuse traces; continuing run settlement")
+
+
+async def _heartbeat_loop(
+    run_id: str,
+    owner_token: str,
+    ttl_seconds: int,
+    stop: asyncio.Event,
+    cancel_event: asyncio.Event | None = None,
+) -> None:
     manager = get_postgres_manager()
     interval = max(5, ttl_seconds // 3)
     while not stop.is_set():
@@ -106,17 +120,23 @@ async def _heartbeat_loop(run_id: str, owner_token: str, ttl_seconds: int, stop:
         if stop.is_set():
             return
         async with manager.get_session() as db:
+            repo = AgentRunRepository(db)
             lease_expires_at = utc_now_naive() + timedelta(seconds=ttl_seconds)
-            renewed = await AgentRunRepository(db).renew_lease(
+            renewed = await repo.renew_lease(
                 run_id, worker_id=owner_token, lease_expires_at=lease_expires_at
             )
             if renewed:
                 await AgentRunAttemptRepository(db).renew(
                     run_id, worker_id=owner_token, lease_expires_at=lease_expires_at
                 )
+            if cancel_event is not None and not cancel_event.is_set():
+                if await repo.is_cancel_requested(run_id):
+                    cancel_event.set()
             await db.commit()
             if not renewed:
                 logger.warning(f"Heartbeat failed to renew lease for run {run_id} — ownership likely lost")
+                if cancel_event is not None:
+                    cancel_event.set()
                 return
 
 
@@ -195,8 +215,9 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
         return
 
     stop_heartbeat = asyncio.Event()
+    cancel_event = asyncio.Event()
     heartbeat_task = asyncio.create_task(
-        _heartbeat_loop(run_id, owner_token, settings.run_lease_ttl_seconds, stop_heartbeat)
+        _heartbeat_loop(run_id, owner_token, settings.run_lease_ttl_seconds, stop_heartbeat, cancel_event)
     )
 
     status = "failed"
@@ -279,7 +300,7 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
                 context=context,
                 stream_mode=["updates", "messages"],
             ):
-                if await _is_cancel_requested(run_id):
+                if cancel_event.is_set() or await _is_cancel_requested(run_id):
                     status = "cancelled"
                     break
 
@@ -404,7 +425,7 @@ async def execute_agent_run(ctx: dict, run_id: str) -> None:
 
     stop_heartbeat.set()
     await heartbeat_task
-    await asyncio.to_thread(flush_langfuse)
+    await _flush_langfuse_best_effort()
 
     async with manager.get_session() as db:
         finalized = await AgentRunRepository(db).mark_terminal(

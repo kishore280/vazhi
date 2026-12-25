@@ -128,6 +128,11 @@ class AgentRunRepository:
         await self.db.flush()
         return True
 
+    async def is_cancel_requested(self, run_id: str) -> bool:
+        result = await self.db.execute(select(AgentRun.status).where(AgentRun.id == run_id))
+        status = result.scalar_one_or_none()
+        return status == "cancel_requested"
+
     async def mark_terminal(
         self,
         run_id: str,
@@ -139,6 +144,14 @@ class AgentRunRepository:
         output_message_id: int | None = None,
         token_usage: dict | None = None,
     ) -> bool:
+        from vazhi.storage.postgres.models import Conversation
+
+        # Lock parent Conversation before AgentRun to keep lock order consistent across writers.
+        conv_result = await self.db.execute(select(AgentRun.conversation_id).where(AgentRun.id == run_id))
+        conversation_id = conv_result.scalar_one_or_none()
+        if conversation_id is not None:
+            await self.db.execute(select(Conversation.id).where(Conversation.id == conversation_id).with_for_update())
+
         run = await self.db.get(AgentRun, run_id, with_for_update=True)
         if run is None:
             return False

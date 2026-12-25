@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Tabs,
@@ -117,7 +117,10 @@ export default function KBDetail() {
   const {
     kbs,
     documents,
-    loading,
+    docsLoading,
+    uploading,
+    querying,
+    mutating,
     error,
     loadKBs,
     updateKB,
@@ -133,6 +136,11 @@ export default function KBDetail() {
   const currentKB = kbs.find((kb) => kb.kb_id === kbId);
 
   const [activeTab, setActiveTab] = useState('query');
+  const activeTabRef = useRef('query');
+  const switchTab = (key: string) => {
+    activeTabRef.current = key;
+    setActiveTab(key);
+  };
   const [queryText, setQueryText] = useState('');
   const [lastQuery, setLastQuery] = useState('');
   const [topK, setTopK] = useState(5);
@@ -198,7 +206,9 @@ export default function KBDetail() {
     const ok = await ingestDocument(kbId, ingestContent, name, presetId);
     if (ok) {
       setIngestContent('');
-      setActiveTab('documents');
+      if (activeTabRef.current === 'ingest') {
+        switchTab('documents');
+      }
       antdMessage.success(`Ingested "${name}" using ${presetId} preset`);
     }
   };
@@ -296,7 +306,9 @@ export default function KBDetail() {
       if (kbId) {
         const ok = await uploadDocument(kbId, file);
         if (ok) {
-          setActiveTab('documents');
+          if (activeTabRef.current === 'ingest') {
+            switchTab('documents');
+          }
           antdMessage.success(`Uploaded "${file.name}"`);
         }
       }
@@ -423,7 +435,7 @@ export default function KBDetail() {
                   { label: 'Top 10', value: 10 },
                 ]}
               />
-              <Button type="primary" size="large" onClick={handleQuery} loading={loading} disabled={!queryText.trim()}>
+              <Button type="primary" size="large" onClick={handleQuery} loading={querying} disabled={!queryText.trim()}>
                 Search
               </Button>
             </div>
@@ -434,7 +446,7 @@ export default function KBDetail() {
                   Rerank with <code>BAAI/bge-reranker-base</code>
                 </label>
               </div>
-              {hasSearched && !loading ? (
+              {hasSearched && !querying ? (
                 <span className="query-meta-summary">
                   {queryResults.length} chunk{queryResults.length === 1 ? '' : 's'} · {searchMode === 'hybrid' ? 'BM25 + Dense' : 'Dense'}
                   {useRerank ? ' · Reranked' : ''}
@@ -492,7 +504,7 @@ export default function KBDetail() {
                 </div>
               );
             })}
-            {queryResults.length === 0 && !loading ? (
+            {queryResults.length === 0 && !querying ? (
               <div className="results-empty">
                 <Empty
                   description={
@@ -527,7 +539,7 @@ export default function KBDetail() {
                 allowClear
                 style={{ maxWidth: 320 }}
               />
-              <Button icon={<CloudUploadOutlined />} onClick={() => setActiveTab('ingest')}>
+              <Button icon={<CloudUploadOutlined />} onClick={() => switchTab('ingest')}>
                 Add Document
               </Button>
             </div>
@@ -537,13 +549,13 @@ export default function KBDetail() {
               columns={documentColumns}
               dataSource={filteredDocs}
               rowKey="doc_id"
-              loading={loading}
+              loading={docsLoading}
               pagination={false}
               locale={{
                 emptyText: (
                   <Empty description={docSearch ? `No documents match "${docSearch}".` : 'No documents ingested yet.'}>
                     {!docSearch ? (
-                      <Button type="primary" onClick={() => setActiveTab('ingest')}>
+                      <Button type="primary" onClick={() => switchTab('ingest')}>
                         Ingest First Document
                       </Button>
                     ) : null}
@@ -635,7 +647,7 @@ export default function KBDetail() {
               <Button
                 type="primary"
                 onClick={handleIngest}
-                loading={loading}
+                loading={uploading}
                 disabled={!ingestContent.trim()}
               >
                 Ingest Document
@@ -724,7 +736,7 @@ export default function KBDetail() {
         className="pill-tabs"
         items={items}
         activeKey={activeTab}
-        onChange={setActiveTab}
+        onChange={switchTab}
         tabBarStyle={{ padding: '0 var(--page-padding)' }}
       />
 
@@ -735,7 +747,7 @@ export default function KBDetail() {
         onCancel={() => setRenameOpen(false)}
         okText="Save"
         okButtonProps={{ disabled: !renameValue.trim() }}
-        confirmLoading={loading}
+        confirmLoading={mutating}
       >
         <Input
           size="large"
@@ -806,7 +818,7 @@ export default function KBDetail() {
           disabled: !editFilename.trim() || (editReindex && !editContent.trim()) || editLoading,
           icon: editReindex ? <ReloadOutlined /> : undefined,
         }}
-        confirmLoading={loading}
+        confirmLoading={mutating}
         width={760}
         title={editDoc ? `Edit & Re-index — ${editDoc.filename}` : 'Edit document'}
         destroyOnClose

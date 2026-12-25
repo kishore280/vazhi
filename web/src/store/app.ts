@@ -97,6 +97,11 @@ interface AppStore {
   selectedKbId: string | null;
   documents: Document[];
   loading: boolean;
+  kbsLoading: boolean;
+  docsLoading: boolean;
+  uploading: boolean;
+  querying: boolean;
+  mutating: boolean;
   error: string | null;
 
   // Theme
@@ -153,6 +158,11 @@ export const useAppStore = create<AppStore>((set, get) => {
     selectedKbId: null,
     documents: [],
     loading: false,
+    kbsLoading: false,
+    docsLoading: false,
+    uploading: false,
+    querying: false,
+    mutating: false,
     error: null,
 
     setThemeMode: (mode: ThemeMode) => {
@@ -230,14 +240,14 @@ export const useAppStore = create<AppStore>((set, get) => {
       const state = get();
       if (!state.token) return;
 
-      set({ loading: true, error: null });
+      set({ kbsLoading: true, error: null });
       try {
         const kbs = await apiClient.listKBs();
         set({ kbs });
       } catch (err) {
         set({ error: (err as Error).message });
       } finally {
-        set({ loading: false });
+        set({ kbsLoading: false });
       }
     },
 
@@ -245,152 +255,152 @@ export const useAppStore = create<AppStore>((set, get) => {
       const state = get();
       if (!state.token) return null;
 
-    set({ loading: true, error: null });
-    try {
-      const newKB = await apiClient.createKB({ name });
-      set((s) => ({ kbs: [newKB, ...s.kbs] }));
-      return newKB;
-    } catch (err) {
-      set({ error: (err as Error).message });
-      return null;
-    } finally {
-      set({ loading: false });
-    }
-  },
-
-  updateKB: async (kbId: string, name: string) => {
-    set({ loading: true, error: null });
-    try {
-      const updated = await apiClient.updateKB(kbId, { name });
-      set((state) => ({
-        kbs: state.kbs.map((kb) => (kb.kb_id === kbId ? updated : kb)),
-      }));
-      return updated;
-    } catch (err) {
-      set({ error: (err as Error).message });
-      return null;
-    } finally {
-      set({ loading: false });
-    }
-  },
-
-  deleteKB: async (kbId: string) => {
-    set({ loading: true, error: null });
-    try {
-      await apiClient.deleteKB(kbId);
-      set((state) => ({
-        kbs: state.kbs.filter((kb) => kb.kb_id !== kbId),
-        selectedKbId: state.selectedKbId === kbId ? null : state.selectedKbId,
-        documents: state.selectedKbId === kbId ? [] : state.documents,
-      }));
-      return true;
-    } catch (err) {
-      set({ error: (err as Error).message });
-      return false;
-    } finally {
-      set({ loading: false });
-    }
-  },
-
-  selectKB: (kbId: string) => {
-    set({ selectedKbId: kbId, documents: [] });
-  },
-
-  loadDocuments: async (kbId: string) => {
-    set({ loading: true, error: null, selectedKbId: kbId, ...(get().selectedKbId !== kbId ? { documents: [] } : {}) });
-    try {
-      const documents = await apiClient.listDocuments(kbId);
-      if (get().selectedKbId !== kbId) return;
-      set({ documents });
-    } catch (err) {
-      if (get().selectedKbId !== kbId) return;
-      set({ error: (err as Error).message });
-    } finally {
-      if (get().selectedKbId === kbId) {
-        set({ loading: false });
+      set({ mutating: true, error: null });
+      try {
+        const newKB = await apiClient.createKB({ name });
+        set((s) => ({ kbs: [newKB, ...s.kbs] }));
+        return newKB;
+      } catch (err) {
+        set({ error: (err as Error).message });
+        return null;
+      } finally {
+        set({ mutating: false });
       }
-    }
-  },
+    },
 
-  ingestDocument: async (kbId: string, content: string, filename?: string, presetId = 'general') => {
-    set({ loading: true, error: null });
-    try {
-      await apiClient.ingestDocument(kbId, {
-        content,
-        filename: filename || 'document.md',
-        preset_id: presetId,
-      });
-      await get().loadDocuments(kbId);
-      return true;
-    } catch (err) {
-      set({ error: (err as Error).message });
-      return false;
-    } finally {
-      set({ loading: false });
-    }
-  },
+    updateKB: async (kbId: string, name: string) => {
+      set({ mutating: true, error: null });
+      try {
+        const updated = await apiClient.updateKB(kbId, { name });
+        set((state) => ({
+          kbs: state.kbs.map((kb) => (kb.kb_id === kbId ? updated : kb)),
+        }));
+        return updated;
+      } catch (err) {
+        set({ error: (err as Error).message });
+        return null;
+      } finally {
+        set({ mutating: false });
+      }
+    },
 
-  updateDocument: async (kbId, docId, body) => {
-    set({ loading: true, error: null });
-    try {
-      await apiClient.updateDocument(kbId, docId, body);
-      await get().loadDocuments(kbId);
-      return true;
-    } catch (err) {
-      set({ error: (err as Error).message });
-      return false;
-    } finally {
-      set({ loading: false });
-    }
-  },
+    deleteKB: async (kbId: string) => {
+      set({ mutating: true, error: null });
+      try {
+        await apiClient.deleteKB(kbId);
+        set((state) => ({
+          kbs: state.kbs.filter((kb) => kb.kb_id !== kbId),
+          selectedKbId: state.selectedKbId === kbId ? null : state.selectedKbId,
+          documents: state.selectedKbId === kbId ? [] : state.documents,
+        }));
+        return true;
+      } catch (err) {
+        set({ error: (err as Error).message });
+        return false;
+      } finally {
+        set({ mutating: false });
+      }
+    },
 
-  deleteDocument: async (kbId: string, docId: string) => {
-    set({ loading: true, error: null });
-    try {
-      await apiClient.deleteDocument(kbId, docId);
-      set((state) => ({
-        documents: state.documents.filter((d) => d.doc_id !== docId),
-      }));
-      return true;
-    } catch (err) {
-      set({ error: (err as Error).message });
-      return false;
-    } finally {
-      set({ loading: false });
-    }
-  },
+    selectKB: (kbId: string) => {
+      set({ selectedKbId: kbId, documents: [] });
+    },
 
-  uploadDocument: async (kbId: string, file: File) => {
-    set({ loading: true, error: null });
-    try {
-      await apiClient.uploadDocument(kbId, file);
-      await get().loadDocuments(kbId);
-      return true;
-    } catch (err) {
-      set({ error: (err as Error).message });
-      return false;
-    } finally {
-      set({ loading: false });
-    }
-  },
+    loadDocuments: async (kbId: string) => {
+      set({ docsLoading: true, error: null, selectedKbId: kbId, ...(get().selectedKbId !== kbId ? { documents: [] } : {}) });
+      try {
+        const documents = await apiClient.listDocuments(kbId);
+        if (get().selectedKbId !== kbId) return;
+        set({ documents });
+      } catch (err) {
+        if (get().selectedKbId !== kbId) return;
+        set({ error: (err as Error).message });
+      } finally {
+        if (get().selectedKbId === kbId) {
+          set({ docsLoading: false });
+        }
+      }
+    },
 
-  queryKB: async (kbId: string, query: string, topK = 5, mode = 'hybrid', rerank = true) => {
-    set({ loading: true, error: null });
-    try {
-      const results = await apiClient.queryKB(kbId, {
-        query_text: query,
-        top_k: topK,
-        mode,
-        rerank,
-      });
-      return results;
-    } catch (err) {
-      set({ error: (err as Error).message });
-      return [];
-    } finally {
-      set({ loading: false });
-    }
-  },
+    ingestDocument: async (kbId: string, content: string, filename?: string, presetId = 'general') => {
+      set({ uploading: true, error: null });
+      try {
+        await apiClient.ingestDocument(kbId, {
+          content,
+          filename: filename || 'document.md',
+          preset_id: presetId,
+        });
+        await get().loadDocuments(kbId);
+        return true;
+      } catch (err) {
+        set({ error: (err as Error).message });
+        return false;
+      } finally {
+        set({ uploading: false });
+      }
+    },
+
+    updateDocument: async (kbId, docId, body) => {
+      set({ mutating: true, error: null });
+      try {
+        await apiClient.updateDocument(kbId, docId, body);
+        await get().loadDocuments(kbId);
+        return true;
+      } catch (err) {
+        set({ error: (err as Error).message });
+        return false;
+      } finally {
+        set({ mutating: false });
+      }
+    },
+
+    deleteDocument: async (kbId: string, docId: string) => {
+      set({ mutating: true, error: null });
+      try {
+        await apiClient.deleteDocument(kbId, docId);
+        set((state) => ({
+          documents: state.documents.filter((d) => d.doc_id !== docId),
+        }));
+        return true;
+      } catch (err) {
+        set({ error: (err as Error).message });
+        return false;
+      } finally {
+        set({ mutating: false });
+      }
+    },
+
+    uploadDocument: async (kbId: string, file: File) => {
+      set({ uploading: true, error: null });
+      try {
+        await apiClient.uploadDocument(kbId, file);
+        await get().loadDocuments(kbId);
+        return true;
+      } catch (err) {
+        set({ error: (err as Error).message });
+        return false;
+      } finally {
+        set({ uploading: false });
+      }
+    },
+
+    queryKB: async (kbId: string, query: string, topK = 5, mode = 'hybrid', rerank = true) => {
+      set({ querying: true, error: null });
+      try {
+        const results = await apiClient.queryKB(kbId, {
+          query_text: query,
+          top_k: topK,
+          mode,
+          rerank,
+        });
+        return results;
+      } catch (err) {
+        set({ error: (err as Error).message });
+        return [];
+      } finally {
+        set({ querying: false });
+      }
+    },
 
     clearError: () => {
       set({ error: null });
