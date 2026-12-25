@@ -51,6 +51,45 @@ def _fetch_subgraph(kb_id: str) -> nx.Graph:
     return graph
 
 
+def _personalized_pagerank(
+    graph: nx.Graph,
+    personalization: dict[str, float],
+    *,
+    alpha: float = 0.85,
+    max_iter: int = 100,
+    tol: float = 1e-6,
+) -> dict[str, float]:
+    """Pure-Python power-iteration Personalized PageRank (avoids scipy dependency)."""
+    nodes = list(graph.nodes)
+    n = len(nodes)
+    if n == 0:
+        return {}
+    p_total = sum(personalization.get(u, 0.0) for u in nodes)
+    if p_total <= 0:
+        p = {u: 1.0 / n for u in nodes}
+    else:
+        p = {u: personalization.get(u, 0.0) / p_total for u in nodes}
+    x = dict(p)
+    neighbors = {u: list(graph.neighbors(u)) for u in nodes}
+    for _ in range(max_iter):
+        x_next = {u: (1.0 - alpha) * p[u] for u in nodes}
+        dangling_sum = sum(x[u] for u in nodes if not neighbors[u])
+        if dangling_sum:
+            for u in nodes:
+                x_next[u] += alpha * dangling_sum * p[u]
+        for u in nodes:
+            nbrs = neighbors[u]
+            if nbrs:
+                share = alpha * x[u] / len(nbrs)
+                for v in nbrs:
+                    x_next[v] += share
+        err = sum(abs(x_next[u] - x[u]) for u in nodes)
+        x = x_next
+        if err < n * tol:
+            break
+    return x
+
+
 def _rank_chunks_by_ppr(kb_id: str, query_text: str, top_k: int) -> list[tuple[str, float]]:
     if not is_graph_configured():
         return []
@@ -71,7 +110,7 @@ def _rank_chunks_by_ppr(kb_id: str, query_text: str, top_k: int) -> list[tuple[s
     total_weight = sum(seed_weights.values())
     personalization = {node: seed_weights.get(node, 0.0) / total_weight for node in graph.nodes}
 
-    scores = nx.pagerank(graph, alpha=0.85, personalization=personalization)
+    scores = _personalized_pagerank(graph, personalization, alpha=0.85)
 
     chunk_scores = [
         (node, score) for node, score in scores.items() if graph.nodes[node].get("node_type") == "Chunk"
