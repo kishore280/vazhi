@@ -10,14 +10,26 @@ ENV UV_PYTHON_DOWNLOADS=never \
 RUN uv venv /opt/venv
 
 ARG INSTALL_EVAL_DEPS=true
+ARG INSTALL_MILVUS_LITE=false
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=requirements.txt,target=/tmp/requirements.txt \
     --mount=type=bind,source=requirements-eval.txt,target=/tmp/requirements-eval.txt \
-    if [ "$INSTALL_EVAL_DEPS" = "true" ]; then \
-        uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt -r /tmp/requirements-eval.txt; \
+    if [ "$INSTALL_MILVUS_LITE" = "true" ]; then \
+        if [ "$INSTALL_EVAL_DEPS" = "true" ]; then \
+            uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt -r /tmp/requirements-eval.txt; \
+        else \
+            uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt; \
+        fi; \
     else \
-        uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt; \
+        grep -v '^pymilvus==' /tmp/requirements.txt > /tmp/requirements-core.txt && \
+        if [ "$INSTALL_EVAL_DEPS" = "true" ]; then \
+            uv pip install --python /opt/venv/bin/python -r /tmp/requirements-core.txt -r /tmp/requirements-eval.txt; \
+        else \
+            uv pip install --python /opt/venv/bin/python -r /tmp/requirements-core.txt; \
+        fi && \
+        uv pip install --python /opt/venv/bin/python --no-deps pymilvus==2.5.8 && \
+        uv pip install --python /opt/venv/bin/python grpcio==1.67.1 protobuf==7.37.1 ujson==6.1.0 python-dotenv==1.2.4 setuptools==84.2.1 numpy==2.2.6 pandas==3.1.2; \
     fi
 
 
