@@ -16,7 +16,7 @@ import './KBList.css';
 
 export default function KBList() {
   const navigate = useNavigate();
-  const { kbs, loading, error, loadKBs, createKB, updateKB, deleteKB, clearError } = useAppStore();
+  const { kbs, kbsLoading, mutating, error, loadKBs, createKB, updateKB, deleteKB, clearError } = useAppStore();
   const [newKBName, setNewKBName] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<KB | null>(null);
@@ -115,7 +115,7 @@ export default function KBList() {
         />
       ) : null}
 
-      {loading && kbs.length === 0 ? (
+      {kbsLoading && kbs.length === 0 ? (
         <div className="kb-list-loading">
           <Spin size="large" />
         </div>
@@ -208,7 +208,7 @@ export default function KBList() {
         onCancel={() => setModalOpen(false)}
         okText="Create"
         okButtonProps={{ disabled: !newKBName.trim() }}
-        confirmLoading={loading}
+        confirmLoading={mutating}
       >
         <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>
           Give this knowledge base a clear name. You can upload PDFs, Markdown, or paste text next.
@@ -230,7 +230,7 @@ export default function KBList() {
         onCancel={() => setRenameTarget(null)}
         okText="Save"
         okButtonProps={{ disabled: !renameValue.trim() }}
-        confirmLoading={loading}
+        confirmLoading={mutating}
       >
         <Input
           size="large"

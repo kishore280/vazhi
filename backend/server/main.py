@@ -6,13 +6,13 @@ from contextlib import asynccontextmanager
 
 sys.path.insert(0, "package")
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from vazhi.config import settings
-from vazhi.models.embed import EmbeddingError
+from vazhi.errors import DomainError
 from vazhi.storage.postgres.manager import BUSINESS_SCHEMA_VERSION, get_postgres_manager
 
+from server.errors import domain_error_handler
 from server.routers import agent_router, attachment_router, auth_router, graph_router, knowledge_router, system_router
 
 logging.basicConfig(level=logging.INFO)
@@ -79,12 +79,7 @@ async def lifespan(app: FastAPI):
 
 cors_origins = _parse_cors_origins(settings.cors_origins)
 app = FastAPI(title="Vazhi", lifespan=lifespan)
-
-
-@app.exception_handler(EmbeddingError)
-async def embedding_error_handler(_request: Request, exc: EmbeddingError) -> JSONResponse:
-    status_code = 422 if exc.is_input_too_large else 502
-    return JSONResponse(status_code=status_code, content={"detail": str(exc)})
+app.add_exception_handler(DomainError, domain_error_handler)
 
 
 app.add_middleware(

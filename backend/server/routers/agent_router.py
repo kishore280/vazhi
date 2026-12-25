@@ -91,6 +91,7 @@ async def stream_run_events(
         last_id = cursor
         elapsed = 0.0
         idle_ticks = 0
+        resynced = False
 
         while elapsed < SSE_MAX_CONNECTION_MINUTES * 60:
             entries = await redis.xread(
@@ -104,6 +105,14 @@ async def stream_run_events(
                     async with manager.get_session() as db:
                         current_run = await AgentRunRepository(db).get_run(run_id)
                     if current_run is not None and current_run.status in AGENT_RUN_TERMINAL_STATUSES:
+                        if not resynced:
+                            oldest = await redis.xrange(run_event_stream_key(run_id), count=1)
+                            if not oldest or (last_id != "0-0" and oldest[0][0] > last_id):
+                                resynced = True
+                                yield format_sse(
+                                    {"run_id": run_id, "reason": "run_events_expired"},
+                                    event="resync",
+                                )
                         yield format_sse(
                             {
                                 "status": current_run.status,

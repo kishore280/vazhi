@@ -164,12 +164,10 @@ async def index_document_into_graph(
             return 0
         raise
 
-    extraction_queue: asyncio.Queue = asyncio.Queue()
-    write_queue: asyncio.Queue = asyncio.Queue()
-    for record in records:
-        extraction_queue.put_nowait(record)
-
     worker_count = max(1, min(concurrency, len(records)))
+    queue_capacity = max(worker_count * 2, 1)
+    extraction_queue: asyncio.Queue = asyncio.Queue(maxsize=queue_capacity)
+    write_queue: asyncio.Queue = asyncio.Queue(maxsize=queue_capacity)
     result = {"total_relations": 0}
 
     extraction_workers = [
@@ -177,11 +175,13 @@ async def index_document_into_graph(
     ]
     write_task = asyncio.create_task(_write_worker(kb_id, write_queue, result))
 
+    for record in records:
+        await extraction_queue.put(record)
     for _ in range(worker_count):
-        extraction_queue.put_nowait(None)
+        await extraction_queue.put(None)
     await asyncio.gather(*extraction_workers)
 
-    write_queue.put_nowait(None)
+    await write_queue.put(None)
     await write_task
 
     return result["total_relations"]

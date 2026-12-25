@@ -113,13 +113,13 @@ def test_adaptive_encode_splits_dense_oversized_chunk_instead_of_failing():
 
 @pytest.mark.asyncio
 async def test_embedding_error_handler_maps_status_codes():
-    from server.main import embedding_error_handler
+    from server.errors import domain_error_handler
 
-    res_422 = await embedding_error_handler(None, EmbeddingError("too large", status_code=400, is_input_too_large=True))
+    res_422 = await domain_error_handler(None, EmbeddingError("too large", status_code=400, is_input_too_large=True))
     assert res_422.status_code == 422
     assert b"too large" in res_422.body
 
-    res_502 = await embedding_error_handler(
+    res_502 = await domain_error_handler(
         None, EmbeddingError("connection refused", status_code=None, is_input_too_large=False)
     )
     assert res_502.status_code == 502

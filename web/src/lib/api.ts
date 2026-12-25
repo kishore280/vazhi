@@ -56,8 +56,9 @@ export interface SourceReference {
 }
 
 export interface SSEEvent {
-  event: 'message-delta' | 'tool-call' | 'tool-result' | 'run-finished';
+  event: 'message-delta' | 'tool-call' | 'tool-result' | 'resync' | 'run-finished';
   content?: string;
+  reason?: string;
   status?: string;
   message_id?: number | null;
   error_message?: string | null;

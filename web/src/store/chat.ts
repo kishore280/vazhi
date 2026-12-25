@@ -145,6 +145,18 @@ export const useChatStore = create<ChatStore>((set, get) => {
       for await (const evt of apiClient.streamRunEvents(runId, abortController.signal)) {
         if (!isCurrent()) return;
 
+        if (evt.event === 'resync') {
+          try {
+            const view = await apiClient.getThreadView(threadId);
+            if (isCurrent()) {
+              set({ messages: view.history.map(mapHistoryItem) });
+            }
+          } catch {
+            // next run-finished or manual reload will reconcile
+          }
+          continue;
+        }
+
         if (evt.event === 'message-delta' && evt.content) {
           set((state) => ({
             messages: state.messages.map((m) =>

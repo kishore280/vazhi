@@ -3,6 +3,8 @@ from abc import ABC, abstractmethod
 import httpx
 import requests
 
+from vazhi.errors import UpstreamError
+
 _TOO_LARGE_MARKERS = (
     "too large",
     "batch size",
@@ -16,7 +18,7 @@ _TOO_LARGE_MARKERS = (
 )
 
 
-class EmbeddingError(RuntimeError):
+class EmbeddingError(UpstreamError):
     """Raised when an embedding request fails with an upstream HTTP or payload error."""
 
     def __init__(self, message: str, *, status_code: int | None = None, is_input_too_large: bool = False) -> None:
