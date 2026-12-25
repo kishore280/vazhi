@@ -1,0 +1,3 @@
+# Optional evaluation dependencies (pulls in pyarrow, pandas, faiss-cpu, scikit-network).
+# Excluded when building a lean API image with --build-arg INSTALL_EVAL_DEPS=false.
+ragas==0.4.4

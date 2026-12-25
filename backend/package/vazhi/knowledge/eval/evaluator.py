@@ -1,6 +1,21 @@
+import asyncio
+import json
+import logging
+import sys
+
+from vazhi.config import settings
 from vazhi.knowledge.eval.metrics import calculate_retrieval_metrics, judge_correctness
 from vazhi.models.chat import get_chat_model
 from vazhi.services.knowledge_service import query_knowledge_base
+
+logger = logging.getLogger(__name__)
+
+_RAGAS_EMPTY_SCORES: dict[str, float | None] = {
+    "ragas_faithfulness": None,
+    "ragas_answer_relevancy": None,
+    "ragas_context_precision": None,
+    "ragas_context_recall": None,
+}
 
 ANSWER_PROMPT = """Based on the following context, answer the user's question.
 
@@ -19,6 +34,56 @@ async def _generate_answer(query: str, retrieved_chunks: list[dict]) -> str:
     model = get_chat_model()
     response = await model.ainvoke(ANSWER_PROMPT.format(context=context, question=query))
     return response.content if isinstance(response.content, str) else str(response.content)
+
+
+async def _score_with_ragas_isolated(
+    *,
+    question: str,
+    answer: str,
+    contexts: list[str],
+    reference: str,
+    timeout: float | None = None,
+) -> dict[str, float | None]:
+    """Execute ragas scoring in a short-lived subprocess so peak RSS is reclaimed on exit."""
+    payload = json.dumps(
+        {
+            "question": question,
+            "answer": answer,
+            "contexts": contexts,
+            "reference": reference,
+        }
+    ).encode("utf-8")
+    effective_timeout = settings.ragas_subprocess_timeout_seconds if timeout is None else timeout
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "vazhi.knowledge.eval.ragas_eval",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(input=payload), timeout=effective_timeout)
+        except TimeoutError:
+            proc.kill()
+            await proc.communicate()
+            logger.warning("Isolated ragas subprocess timed out after %.1fs", effective_timeout)
+            return dict(_RAGAS_EMPTY_SCORES)
+        if proc.returncode != 0:
+            logger.warning(
+                "Isolated ragas subprocess failed (exit %s): %s",
+                proc.returncode,
+                stderr.decode("utf-8", errors="replace").strip()[:500],
+            )
+            return dict(_RAGAS_EMPTY_SCORES)
+        parsed = json.loads(stdout.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            return dict(_RAGAS_EMPTY_SCORES)
+        return {key: parsed.get(key) for key in _RAGAS_EMPTY_SCORES}
+    except Exception:
+        logger.warning("Failed to run isolated ragas subprocess", exc_info=True)
+        return dict(_RAGAS_EMPTY_SCORES)
 
 
 async def evaluate_question(
@@ -44,16 +109,24 @@ async def evaluate_question(
     }
 
     if use_ragas:
-        # Lazy-import ragas so API startup avoids loading pyarrow/pandas/datasets until needed.
-        from vazhi.knowledge.eval.ragas_eval import score_with_ragas
-
         retrieved_contexts = [str(c.get("content", "")) for c in retrieved_chunks[:5] if c.get("content")]
-        ragas_scores = await score_with_ragas(
-            question=query,
-            answer=generated_answer,
-            contexts=retrieved_contexts,
-            reference=gold_answer,
-        )
+        if settings.ragas_subprocess_isolation:
+            ragas_scores = await _score_with_ragas_isolated(
+                question=query,
+                answer=generated_answer,
+                contexts=retrieved_contexts,
+                reference=gold_answer,
+            )
+        else:
+            # Lazy-import ragas so API startup avoids loading pyarrow/pandas/datasets until needed.
+            from vazhi.knowledge.eval.ragas_eval import score_with_ragas
+
+            ragas_scores = await score_with_ragas(
+                question=query,
+                answer=generated_answer,
+                contexts=retrieved_contexts,
+                reference=gold_answer,
+            )
         item_metrics.update(ragas_scores)
 
     return {

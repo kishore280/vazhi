@@ -90,7 +90,7 @@ async def test_score_with_ragas_returns_all_four_metrics_and_guards_failures():
 @pytest.mark.asyncio
 async def test_evaluate_question_respects_use_ragas_toggle():
     chunks = [{"chunk_id": "c1", "content": "Paris is the capital of France."}]
-    ragas_mock = AsyncMock(
+    isolated_mock = AsyncMock(
         return_value={
             "ragas_faithfulness": 1.0,
             "ragas_answer_relevancy": 0.8,
@@ -103,7 +103,8 @@ async def test_evaluate_question_respects_use_ragas_toggle():
         patch.object(evaluator, "query_knowledge_base", AsyncMock(return_value=chunks)),
         patch.object(evaluator, "_generate_answer", AsyncMock(return_value="Paris.")),
         patch.object(evaluator, "judge_correctness", AsyncMock(return_value={"score": 1.0, "reasoning": "ok"})),
-        patch("vazhi.knowledge.eval.ragas_eval.score_with_ragas", ragas_mock),
+        patch.object(evaluator.settings, "ragas_subprocess_isolation", True),
+        patch.object(evaluator, "_score_with_ragas_isolated", isolated_mock),
     ):
         with_ragas = await evaluator.evaluate_question(
             uid="u1",
@@ -114,9 +115,9 @@ async def test_evaluate_question_respects_use_ragas_toggle():
             use_ragas=True,
         )
         assert with_ragas["metrics"]["ragas_faithfulness"] == 1.0
-        ragas_mock.assert_awaited_once()
+        isolated_mock.assert_awaited_once()
 
-        ragas_mock.reset_mock()
+        isolated_mock.reset_mock()
         without_ragas = await evaluator.evaluate_question(
             uid="u1",
             kb_id="kb1",
@@ -126,4 +127,45 @@ async def test_evaluate_question_respects_use_ragas_toggle():
             use_ragas=False,
         )
         assert "ragas_faithfulness" not in without_ragas["metrics"]
-        ragas_mock.assert_not_awaited()
+        isolated_mock.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_evaluate_question_in_process_lazy_fallback():
+    chunks = [{"chunk_id": "c1", "content": "Paris is the capital of France."}]
+    ragas_mock = AsyncMock(
+        return_value={
+            "ragas_faithfulness": 0.9,
+            "ragas_answer_relevancy": 0.8,
+            "ragas_context_precision": 1.0,
+            "ragas_context_recall": 1.0,
+        }
+    )
+
+    with (
+        patch.object(evaluator, "query_knowledge_base", AsyncMock(return_value=chunks)),
+        patch.object(evaluator, "_generate_answer", AsyncMock(return_value="Paris.")),
+        patch.object(evaluator, "judge_correctness", AsyncMock(return_value={"score": 1.0, "reasoning": "ok"})),
+        patch.object(evaluator.settings, "ragas_subprocess_isolation", False),
+        patch("vazhi.knowledge.eval.ragas_eval.score_with_ragas", ragas_mock),
+    ):
+        res = await evaluator.evaluate_question(
+            uid="u1",
+            kb_id="kb1",
+            query="Capital of France?",
+            gold_answer="Paris",
+            gold_chunk_ids=["c1"],
+            use_ragas=True,
+        )
+        assert res["metrics"]["ragas_faithfulness"] == 0.9
+        ragas_mock.assert_awaited_once()
+
+
+def test_pdf_parser_does_not_eagerly_import_fitz():
+    import importlib
+    import sys
+
+    sys.modules.pop("fitz", None)
+    sys.modules.pop("vazhi.knowledge.parsers.pdf", None)
+    importlib.import_module("vazhi.knowledge.parsers.pdf")
+    assert "fitz" not in sys.modules

@@ -9,9 +9,16 @@ ENV UV_PYTHON_DOWNLOADS=never \
 
 RUN uv venv /opt/venv
 
+ARG INSTALL_EVAL_DEPS=true
+
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=requirements.txt,target=/tmp/requirements.txt \
-    uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt
+    --mount=type=bind,source=requirements-eval.txt,target=/tmp/requirements-eval.txt \
+    if [ "$INSTALL_EVAL_DEPS" = "true" ]; then \
+        uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt -r /tmp/requirements-eval.txt; \
+    else \
+        uv pip install --python /opt/venv/bin/python -r /tmp/requirements.txt; \
+    fi
 
 
 FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
