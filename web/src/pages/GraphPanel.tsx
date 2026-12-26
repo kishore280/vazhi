@@ -239,7 +239,11 @@ export default function GraphPanel({ kbId }: { kbId: string }) {
     });
     graph.on('canvas:click', () => setSelected(null));
 
-    graph.render();
+    graph.render().then(() => {
+      if (graphRef.current === graph) {
+        graph.fitView();
+      }
+    }).catch(() => {});
     graphRef.current = graph;
   };
 
