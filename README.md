@@ -6,9 +6,10 @@ Self-hosted **agentic knowledge platform** combining **hybrid RAG** (Milvus dens
 
 ## Demo
 
-Full end-to-end walkthrough (JWT sign-in & Demo User, hybrid RAG + BGE reranking, Neo4j knowledge graph, official `ragas==0.4.4` evaluation dashboard, clickable source citations modal, usage metrics, platform health, dark mode, and 5 chunking presets):
+Full end-to-end walkthrough (live markdown upload → Milvus chunk inspector, hybrid RAG + BGE reranking toggle, Neo4j knowledge graph, official `ragas==0.4.4` evaluation dashboard, streaming Agent chat with `kb_search` tool trace & clickable source citations modal, usage metrics, platform health, and dark mode):
 
-**[Watch `docs/demo/vazhi_full_demo.mp4`](docs/demo/vazhi_full_demo.mp4)** *(73s · 1440×900 H.264)*
+- **[Watch `docs/demo/vazhi_interview_demo.mp4`](docs/demo/vazhi_interview_demo.mp4)** *(112s · 1280×720 H.264 · smooth cursor walkthrough)*
+- [Watch `docs/demo/vazhi_full_demo.mp4`](docs/demo/vazhi_full_demo.mp4) *(73s · 1440×900 H.264)*
 
 ---
 
